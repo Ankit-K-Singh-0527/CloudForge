@@ -1,6 +1,11 @@
 
 from flask import Blueprint, current_app, g, jsonify, request
 
+from app.services.password_reset_flow_service import (
+    request_password_reset,
+)
+from app.services.password_reset_service import reset_password
+
 from app.middleware import (
     require_auth,
     require_csrf,
@@ -189,6 +194,93 @@ def login():
             "error": "Login could not be completed."
         }), 500
 
+
+@auth_bp.post("/auth/forgot-password")
+def forgot_password():
+    """Request a password-reset email without revealing account existence."""
+    origin_error = validate_request_origin()
+
+    if origin_error is not None:
+        return origin_error
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "error": "A valid JSON request body is required."
+        }), 400
+
+    try:
+        request_password_reset(data.get("email"))
+
+    except Exception:
+        current_app.logger.exception(
+            "Password-reset email request failed."
+        )
+
+    return jsonify({
+        "message": (
+            "If an account exists for that email, "
+            "password reset instructions will be sent."
+        )
+    }), 200
+
+
+@auth_bp.post("/auth/reset-password")
+def complete_password_reset():
+    """Complete password recovery using a valid reset token."""
+    origin_error = validate_request_origin()
+
+    if origin_error is not None:
+        return origin_error
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "error": "A valid JSON request body is required."
+        }), 400
+
+    token = data.get("token")
+    new_password = data.get("new_password")
+
+    if (
+        not isinstance(token, str)
+        or not token
+        or not isinstance(new_password, str)
+        or not new_password
+    ):
+        return jsonify({
+            "error": "A valid reset token and new password are required."
+        }), 400
+
+    try:
+        reset_successful = reset_password(
+            raw_token=token,
+            new_password=new_password,
+        )
+
+        if not reset_successful:
+            return jsonify({
+                "error": "Password reset link is invalid or expired."
+            }), 400
+
+        return jsonify({
+            "message": "Your password has been reset successfully."
+        }), 200
+
+    except ValueError:
+        return jsonify({
+            "error": "Password must contain between 12 and 128 characters."
+        }), 400
+
+    except RuntimeError:
+        current_app.logger.exception(
+            "Password reset operation failed."
+        )
+        return jsonify({
+            "error": "Password reset could not be completed."
+        }), 500
 
 
 @auth_bp.post("/auth/logout")

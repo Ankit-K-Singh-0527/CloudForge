@@ -14,6 +14,11 @@ class BaseConfig:
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
+    # Transactional email delivery through Resend's HTTPS API.
+    RESEND_API_KEY = os.getenv("RESEND_API_KEY")
+    MAIL_FROM = os.getenv("MAIL_FROM")
+    FRONTEND_URL = os.getenv("FRONTEND_URL")
+
     # CloudForge browser authentication cookie.
     AUTH_COOKIE_NAME = "cloudforge_session"
     AUTH_COOKIE_HTTPONLY = True

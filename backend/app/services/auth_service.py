@@ -15,7 +15,8 @@ from app.models import (
 )
 from app.services.password_service import (
     hash_password,
-    verify_password
+    validate_password,
+    verify_password,
 )
 from app.services.session_service import revoke_session
 
@@ -86,10 +87,10 @@ def _validate_registration_data(
             "A valid email address is required."
         )
 
-    if not 12 <= len(password) <= 128:
-        raise InvalidRegistrationData(
-            "Password must contain between 12 and 128 characters."
-        )
+    try:
+        validate_password(password)
+    except ValueError as exc:
+        raise InvalidRegistrationData(str(exc)) from exc
 
     return normalized_name, normalized_email
 

@@ -10,6 +10,17 @@ from argon2.exceptions import (
 password_hasher = PasswordHasher()
 
 
+def validate_password(password: str) -> None:
+    """Validate the shared CloudForge password policy."""
+    if not isinstance(password, str):
+        raise ValueError("Password must be a string.")
+
+    if not 12 <= len(password) <= 128:
+        raise ValueError(
+            "Password must contain between 12 and 128 characters."
+        )
+
+
 def hash_password(password: str) -> str:
     """Hash a plaintext password using Argon2id."""
     if not isinstance(password, str) or not password:
