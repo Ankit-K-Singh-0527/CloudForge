@@ -6,6 +6,7 @@ from app.models.user_identity import UserIdentity
 from app.models.workspace import Workspace
 from app.models.workspace_membership import WorkspaceMembership
 from app.models.user_session import UserSession
+from app.models.password_reset_token import PasswordResetToken
 
 __all__ = [
     "User",
@@ -15,5 +16,6 @@ __all__ = [
     "WorkspaceMembership",
     "Project",
     "AuditEvent",
-    "UserSession"
+    "UserSession",
+    "PasswordResetToken",
 ]

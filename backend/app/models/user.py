@@ -92,6 +92,12 @@ class User(db.Model):
         foreign_keys="AuditEvent.actor_user_id",
     )
 
+    # Password reset
+    password_reset_tokens: Mapped[list["PasswordResetToken"]] = relationship(
+        "PasswordResetToken",
+        back_populates="user",
+    )
+
     @validates("email")
     def normalize_email(self, key: str, value: str) -> str:
         return value.strip().lower()

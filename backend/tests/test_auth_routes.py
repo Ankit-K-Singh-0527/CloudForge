@@ -1,4 +1,8 @@
 
+from unittest.mock import patch
+
+FORGOT_PASSWORD_URL = "/api/v1/auth/forgot-password"
+RESET_PASSWORD_URL = "/api/v1/auth/reset-password"
 REGISTER_URL = "/api/v1/auth/register"
 LOGIN_URL = "/api/v1/auth/login"
 LOGOUT_URL = "/api/v1/auth/logout"
@@ -184,6 +188,178 @@ def test_logout_rejects_untrusted_origin(client):
             "Origin": "https://untrusted.example",
             "X-CSRF-Token": csrf_token,
         },
+    )
+
+    assert response.status_code == 403
+
+
+def test_forgot_password_returns_generic_response_for_existing_account(client):
+    register_user(client)
+
+    with patch("app.routes.auth.request_password_reset") as mock_reset:
+        response = client.post(
+            FORGOT_PASSWORD_URL,
+            json={"email": REGISTRATION_DATA["email"]},
+            headers={"Origin": TRUSTED_ORIGIN},
+        )
+
+    assert response.status_code == 200
+    assert response.get_json()["message"] == (
+        "If an account exists for that email, "
+        "password reset instructions will be sent."
+    )
+    mock_reset.assert_called_once_with(REGISTRATION_DATA["email"])
+
+
+def test_forgot_password_returns_generic_response_for_unknown_account(client):
+    with patch("app.routes.auth.request_password_reset") as mock_reset:
+        response = client.post(
+            FORGOT_PASSWORD_URL,
+            json={"email": "unknown@example.com"},
+            headers={"Origin": TRUSTED_ORIGIN},
+        )
+
+    assert response.status_code == 200
+    assert response.get_json()["message"] == (
+        "If an account exists for that email, "
+        "password reset instructions will be sent."
+    )
+    mock_reset.assert_called_once_with("unknown@example.com")
+
+
+def test_forgot_password_handles_email_delivery_failure(client):
+    with patch(
+        "app.routes.auth.request_password_reset",
+        side_effect=RuntimeError("Email delivery failed."),
+    ):
+        response = client.post(
+            FORGOT_PASSWORD_URL,
+            json={"email": REGISTRATION_DATA["email"]},
+            headers={"Origin": TRUSTED_ORIGIN},
+        )
+
+    assert response.status_code == 200
+    assert response.get_json()["message"] == (
+        "If an account exists for that email, "
+        "password reset instructions will be sent."
+    )
+
+
+def test_forgot_password_rejects_untrusted_origin(client):
+    response = client.post(
+        FORGOT_PASSWORD_URL,
+        json={"email": REGISTRATION_DATA["email"]},
+        headers={"Origin": "https://untrusted.example"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_forgot_password_rejects_invalid_json(client):
+    response = client.post(
+        FORGOT_PASSWORD_URL,
+        data="invalid-json",
+        content_type="application/json",
+        headers={"Origin": TRUSTED_ORIGIN},
+    )
+
+    assert response.status_code == 400
+
+
+def test_reset_password_accepts_valid_token(client):
+        with patch(
+            "app.routes.auth.reset_password",
+            return_value=True,
+        ) as mock_reset:
+            response = client.post(
+                RESET_PASSWORD_URL,
+                json={
+                "token": "valid-reset-token",
+                "new_password": "New-Secure-Password-2026",
+                },
+                headers={"Origin": TRUSTED_ORIGIN},
+            )
+
+        assert response.status_code == 200
+        assert response.get_json()["message"] == (
+            "Your password has been reset successfully."
+        )
+
+        mock_reset.assert_called_once_with(
+            raw_token="valid-reset-token",
+            new_password="New-Secure-Password-2026",
+        )
+
+
+def test_reset_password_rejects_invalid_or_expired_token(client):
+    with patch(
+        "app.routes.auth.reset_password",
+        return_value=False,
+    ):
+        response = client.post(
+            RESET_PASSWORD_URL,
+            json={
+                "token": "invalid-reset-token",
+                "new_password": "New-Secure-Password-2026",
+            },
+            headers={"Origin": TRUSTED_ORIGIN},
+        )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == (
+        "Password reset link is invalid or expired."
+    )
+
+
+def test_reset_password_rejects_short_password(client):
+    with patch(
+        "app.routes.auth.reset_password",
+        side_effect=ValueError("Password is too short."),
+    ):
+        response = client.post(
+            RESET_PASSWORD_URL,
+            json={
+                "token": "valid-reset-token",
+                "new_password": "short",
+            },
+            headers={"Origin": TRUSTED_ORIGIN},
+        )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == (
+        "Password must contain between 12 and 128 characters."
+    )
+
+
+def test_reset_password_rejects_missing_token(client):
+    response = client.post(
+        RESET_PASSWORD_URL,
+        json={"new_password": "New-Secure-Password-2026"},
+        headers={"Origin": TRUSTED_ORIGIN},
+    )
+
+    assert response.status_code == 400
+
+
+def test_reset_password_rejects_invalid_json(client):
+    response = client.post(
+        RESET_PASSWORD_URL,
+        data="invalid-json",
+        content_type="application/json",
+        headers={"Origin": TRUSTED_ORIGIN},
+    )
+
+    assert response.status_code == 400
+
+
+def test_reset_password_rejects_untrusted_origin(client):
+    response = client.post(
+        RESET_PASSWORD_URL,
+        json={
+            "token": "valid-reset-token",
+            "new_password": "New-Secure-Password-2026",
+        },
+        headers={"Origin": "https://untrusted.example"},
     )
 
     assert response.status_code == 403

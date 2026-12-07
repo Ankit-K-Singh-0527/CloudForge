@@ -186,9 +186,17 @@ def revoke_session(session_token: str) -> bool:
         ) from exc
 
 
-def revoke_all_user_sessions(user_id: UUID) -> int:
+
+def revoke_all_user_sessions(
+    user_id: UUID,
+    *,
+    commit: bool = True,
+) -> int:
     """
     Revoke all currently active sessions belonging to a user.
+
+    When commit=True, commits the transaction immediately.
+    When commit=False, leaves the transaction open for the caller.
 
     Returns the number of sessions revoked.
     """
@@ -197,10 +205,12 @@ def revoke_all_user_sessions(user_id: UUID) -> int:
 
     try:
         active_sessions = db.session.scalars(
-            select(UserSession).where(
+            select(UserSession)
+            .where(
                 UserSession.user_id == user_id,
                 UserSession.revoked_at.is_(None),
             )
+            .with_for_update()
         ).all()
 
         now = datetime.now(timezone.utc)
@@ -208,7 +218,10 @@ def revoke_all_user_sessions(user_id: UUID) -> int:
         for user_session in active_sessions:
             user_session.revoked_at = now
 
-        db.session.commit()
+        if commit:
+            db.session.commit()
+        else:
+            db.session.flush()
 
         return len(active_sessions)
 
