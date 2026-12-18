@@ -1,5 +1,15 @@
 
-from flask import Blueprint, current_app, g, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, redirect, request
+
+from authlib.integrations.base_client.errors import OAuthError
+
+from app.extensions import oauth
+from app.services.google_auth_service import (
+    GoogleAccountConflict,
+    GoogleAuthenticationError,
+    GoogleAuthenticationServiceError,
+    authenticate_google_user,
+)
 
 from app.services.password_reset_flow_service import (
     request_password_reset,
@@ -33,6 +43,98 @@ from app.services.session_service import (
 
 
 auth_bp = Blueprint("auth", __name__)
+
+
+@auth_bp.get("/auth/google/login")
+def google_login():
+    """Redirect the browser to Google's OpenID Connect login."""
+    google = oauth.create_client("google")
+
+    if google is None:
+        return jsonify({
+            "error": "Google authentication is not configured."
+        }), 503
+
+    return google.authorize_redirect(
+        current_app.config["GOOGLE_REDIRECT_URI"]
+    )
+
+
+@auth_bp.get("/auth/google/callback")
+def google_callback():
+    """Validate Google's response and create a CloudForge session."""
+    google = oauth.create_client("google")
+
+    if google is None:
+        return jsonify({
+            "error": "Google authentication is not configured."
+        }), 503
+
+    frontend_url = current_app.config["FRONTEND_URL"].rstrip("/")
+
+    try:
+        token = google.authorize_access_token()
+        userinfo = token.get("userinfo")
+
+        if not isinstance(userinfo, dict):
+            raise GoogleAuthenticationError(
+                "Google identity information is unavailable."
+            )
+
+        provider_user_id = userinfo.get("sub")
+        email = userinfo.get("email")
+        full_name = userinfo.get("name")
+        email_verified = userinfo.get("email_verified")
+
+        user = authenticate_google_user(
+            provider_user_id=provider_user_id,
+            email=email,
+            full_name=full_name,
+            email_verified=email_verified,
+        )
+
+        created_session = create_session(user)
+
+        response = redirect(
+            f"{frontend_url}/auth/callback"
+        )
+
+        return _set_session_cookie(
+            response,
+            created_session.session_token,
+        )
+
+    except GoogleAccountConflict:
+        current_app.logger.info(
+            "Google login attempted for an existing unlinked account."
+        )
+        return redirect(
+            f"{frontend_url}/login?error=account_exists"
+        )
+
+    except GoogleAuthenticationServiceError:
+        current_app.logger.exception(
+            "Google account processing failed."
+        )
+        return redirect(
+            f"{frontend_url}/login?error=google_auth_failed"
+        )
+
+    except (OAuthError, GoogleAuthenticationError):
+        current_app.logger.warning(
+            "Google authentication was rejected."
+        )
+        return redirect(
+            f"{frontend_url}/login?error=google_auth_failed"
+        )
+
+    except (RuntimeError, ValueError):
+        current_app.logger.exception(
+            "Google session creation failed."
+        )
+        return redirect(
+            f"{frontend_url}/login?error=google_auth_failed"
+        )
 
 
 def _user_response(user):

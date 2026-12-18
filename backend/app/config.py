@@ -8,6 +8,14 @@ load_dotenv()
 
 class BaseConfig:
     SECRET_KEY = os.getenv("SECRET_KEY", "development-only-change-me")
+
+        # Flask session cookie used by Authlib during OAuth.
+    SESSION_COOKIE_NAME = "cloudforge_oauth"
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SECURE = False
+    SESSION_COOKIE_SAMESITE = "Lax"
+    SESSION_COOKIE_PATH = "/"
+
     DEBUG = False
     TESTING = False
 
@@ -18,6 +26,14 @@ class BaseConfig:
     RESEND_API_KEY = os.getenv("RESEND_API_KEY")
     MAIL_FROM = os.getenv("MAIL_FROM")
     FRONTEND_URL = os.getenv("FRONTEND_URL")
+
+    # Google OAuth authentication.
+    GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
+    GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET")
+    GOOGLE_REDIRECT_URI = os.getenv(
+        "GOOGLE_REDIRECT_URI",
+        "http://127.0.0.1:5000/api/v1/auth/google/callback",
+    )
 
     # CloudForge browser authentication cookie.
     AUTH_COOKIE_NAME = "cloudforge_session"
@@ -47,6 +63,7 @@ class ProductionConfig(BaseConfig):
     SECRET_KEY = os.getenv("SECRET_KEY")
     DEBUG = False
     AUTH_COOKIE_SECURE = True
+    SESSION_COOKIE_SECURE = True
 
     FRONTEND_ORIGINS = [
         origin.strip()
