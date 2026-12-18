@@ -3,7 +3,7 @@ from flask import Flask
 from flask_cors import CORS
 
 from app.config import config_by_name
-from app.extensions import db, migrate
+from app.extensions import db, migrate, oauth
 from app.routes import register_routes
 import app.models
 
@@ -17,6 +17,25 @@ def create_app(config_name="development"):
         raise ValueError(f"Invalid configuration: {config_name}")
 
     app.config.from_object(config_class)
+
+     # Initialize the OAuth extension.
+    oauth.init_app(app)
+
+    # Register Google as an OpenID Connect provider.
+    if app.config.get("GOOGLE_CLIENT_ID") and app.config.get(
+        "GOOGLE_CLIENT_SECRET"
+    ):
+        oauth.register(
+            name="google",
+            client_id=app.config["GOOGLE_CLIENT_ID"],
+            client_secret=app.config["GOOGLE_CLIENT_SECRET"],
+            server_metadata_url=(
+                "https://accounts.google.com/.well-known/openid-configuration"
+            ),
+            client_kwargs={
+                "scope": "openid email profile",
+            },
+        )
 
     # Prevent production from running without a secure secret key.
     if config_name == "production" and not app.config.get("SECRET_KEY"):
