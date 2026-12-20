@@ -183,3 +183,26 @@
     radial-gradient(ellipse at 95% 15%, oklch(0.29 0.1 290 / 20%), transparent 35%),
     linear-gradient(135deg, oklch(0.16 0.035 255), oklch(0.18 0.045 265), oklch(0.16 0.04 280));
 }
+
+/* Hide visible scrollbars globally while preserving scrolling */
+html {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+}
+
+/* Show pointer cursor on interactive buttons */
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+/* Show disabled cursor for disabled buttons */
+button:disabled,
+[role="button"][aria-disabled="true"] {
+  cursor: not-allowed;
+}

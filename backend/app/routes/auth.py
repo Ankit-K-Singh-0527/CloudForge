@@ -64,13 +64,12 @@ def google_login():
 def google_callback():
     """Validate Google's response and create a CloudForge session."""
     google = oauth.create_client("google")
+    frontend_url = current_app.config["FRONTEND_URL"].rstrip("/")
 
     if google is None:
-        return jsonify({
-            "error": "Google authentication is not configured."
-        }), 503
-
-    frontend_url = current_app.config["FRONTEND_URL"].rstrip("/")
+        return redirect(
+            f"{frontend_url}/auth/callback?popup=true&error=google_auth_failed"
+        )
 
     try:
         token = google.authorize_access_token()
@@ -96,7 +95,7 @@ def google_callback():
         created_session = create_session(user)
 
         response = redirect(
-            f"{frontend_url}/auth/callback"
+            f"{frontend_url}/auth/callback?popup=true"
         )
 
         return _set_session_cookie(
@@ -109,7 +108,7 @@ def google_callback():
             "Google login attempted for an existing unlinked account."
         )
         return redirect(
-            f"{frontend_url}/login?error=account_exists"
+            f"{frontend_url}/auth/callback?popup=true&error=account_exists"
         )
 
     except GoogleAuthenticationServiceError:
@@ -117,7 +116,7 @@ def google_callback():
             "Google account processing failed."
         )
         return redirect(
-            f"{frontend_url}/login?error=google_auth_failed"
+            f"{frontend_url}/auth/callback?popup=true&error=google_auth_failed"
         )
 
     except (OAuthError, GoogleAuthenticationError):
@@ -125,7 +124,7 @@ def google_callback():
             "Google authentication was rejected."
         )
         return redirect(
-            f"{frontend_url}/login?error=google_auth_failed"
+            f"{frontend_url}/auth/callback?popup=true&error=google_auth_failed"
         )
 
     except (RuntimeError, ValueError):
@@ -133,7 +132,7 @@ def google_callback():
             "Google session creation failed."
         )
         return redirect(
-            f"{frontend_url}/login?error=google_auth_failed"
+            f"{frontend_url}/auth/callback?popup=true&error=google_auth_failed"
         )
 
 
