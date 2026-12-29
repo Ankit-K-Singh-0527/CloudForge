@@ -1,7 +1,7 @@
 
 from flask import Blueprint, current_app, g, jsonify, request
 
-from app.middleware import require_auth
+from app.middleware import require_auth, require_csrf
 from app.services.github_api_client import (
     GitHubAPIError,
     GitHubAuthenticationError,
@@ -19,6 +19,8 @@ from app.services.github_repository_service import (
     get_repository,
     list_repository_branches,
     list_user_repositories,
+    create_repository_branch,
+    create_user_repository,
 )
 
 
@@ -206,6 +208,84 @@ def github_repository_branches(owner: str, repository: str):
         )
 
         return jsonify(result), 200
+
+    except (
+        GitHubAPIError,
+        GitHubTokenError,
+        GitHubRepositoryValidationError,
+    ) as exc:
+        return _github_error_response(exc)
+
+    except Exception as exc:
+        return _github_error_response(exc)
+
+
+
+@github_repositories_bp.post("/github/repositories")
+@require_auth
+@require_csrf
+def github_create_repository():
+    """Create a new repository under the connected GitHub account."""
+
+    try:
+        payload = request.get_json(silent=True)
+
+        if not isinstance(payload, dict):
+            raise GitHubRepositoryValidationError(
+                "A valid JSON request body is required."
+            )
+
+        result = create_user_repository(
+            g.current_user,
+            name=payload.get("name"),
+            description=payload.get("description"),
+            private=payload.get("private", True),
+        )
+
+        return jsonify({
+            "message": "GitHub repository created successfully.",
+            "repository": result,
+        }), 201
+
+    except (
+        GitHubAPIError,
+        GitHubTokenError,
+        GitHubRepositoryValidationError,
+    ) as exc:
+        return _github_error_response(exc)
+
+    except Exception as exc:
+        return _github_error_response(exc)
+
+
+@github_repositories_bp.post(
+    "/github/repositories/<string:owner>/<string:repository>/branches"
+)
+@require_auth
+@require_csrf
+def github_create_repository_branch(owner: str, repository: str):
+    """Create a dedicated CloudForge branch from an existing branch."""
+
+    try:
+        payload = request.get_json(silent=True)
+
+        if not isinstance(payload, dict):
+            raise GitHubRepositoryValidationError(
+                "A valid JSON request body is required."
+            )
+
+        result = create_repository_branch(
+            g.current_user,
+            owner,
+            repository,
+            base_branch=payload.get("base_branch"),
+            branch_name=payload.get("branch_name"),
+        )
+
+        return jsonify({
+            "message": "CloudForge branch created successfully.",
+            "branch": result,
+        }), 201
 
     except (
         GitHubAPIError,

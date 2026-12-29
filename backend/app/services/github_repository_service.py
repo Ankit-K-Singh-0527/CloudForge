@@ -12,6 +12,14 @@ class GitHubRepositoryValidationError(Exception):
 OWNER_PATTERN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
 REPOSITORY_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
 
+REPOSITORY_NAME_PATTERN = re.compile(
+    r"^[A-Za-z0-9_.-]{1,100}$"
+)
+
+BRANCH_COMPONENT_PATTERN = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
+)
+
 ALLOWED_VISIBILITY = {"all", "public", "private"}
 ALLOWED_SORTS = {"created", "updated", "pushed", "full_name"}
 ALLOWED_DIRECTIONS = {"asc", "desc"}
@@ -225,4 +233,193 @@ def list_repository_branches(
         "page": page,
         "per_page": per_page,
         "count": len(data),
+    }
+
+
+def _validate_new_repository_name(name: str) -> None:
+    if (
+        not isinstance(name, str)
+        or not REPOSITORY_NAME_PATTERN.fullmatch(name)
+        or name in {".", ".."}
+        or name.endswith(".git")
+    ):
+        raise GitHubRepositoryValidationError(
+            "Repository name must contain 1–100 valid characters."
+        )
+
+
+def _validate_git_branch_name(branch_name: str) -> None:
+    """Validate a branch name against Git ref naming restrictions."""
+
+    if not isinstance(branch_name, str) or not branch_name:
+        raise GitHubRepositoryValidationError(
+            "A branch name is required."
+        )
+
+    if (
+        len(branch_name) > 240
+        or branch_name.startswith("/")
+        or branch_name.endswith("/")
+        or branch_name.endswith(".")
+        or "//" in branch_name
+        or ".." in branch_name
+        or "@{" in branch_name
+        or any(
+            ord(character) < 32
+            or ord(character) == 127
+            or character in (" ", "~", "^", ":", "?", "*", "[", "\\")
+            for character in branch_name
+        )
+    ):
+        raise GitHubRepositoryValidationError(
+            "The supplied branch name is not valid."
+        )
+
+    components = branch_name.split("/")
+
+    if any(
+        not component
+        or component.startswith(".")
+        or component.endswith(".")
+        or component.lower().endswith(".lock")
+        or not BRANCH_COMPONENT_PATTERN.fullmatch(component)
+        for component in components
+    ):
+        raise GitHubRepositoryValidationError(
+            "The supplied branch name is not valid."
+        )
+
+
+def _validate_branch_name(branch_name: str) -> None:
+    """Validate a CloudForge-created branch name."""
+
+    _validate_git_branch_name(branch_name)
+
+    if not branch_name.startswith("cloudforge/"):
+        raise GitHubRepositoryValidationError(
+            "CloudForge-created branches must use the cloudforge/ prefix."
+        )
+
+
+def create_user_repository(
+    user,
+    *,
+    name: str,
+    description: str | None = None,
+    private: bool = True,
+) -> dict:
+    """
+    Create a repository under the connected user's GitHub account.
+
+    auto_init=True ensures GitHub creates an initial commit and default
+    branch, allowing later branch creation and publishing operations.
+    """
+
+    _validate_new_repository_name(name)
+
+    if description is not None and (
+        not isinstance(description, str)
+        or len(description) > 350
+    ):
+        raise GitHubRepositoryValidationError(
+            "Repository description must not exceed 350 characters."
+        )
+
+    if not isinstance(private, bool):
+        raise GitHubRepositoryValidationError(
+            "Repository visibility must be a boolean."
+        )
+
+    payload = {
+        "name": name,
+        "description": description or "",
+        "private": private,
+        "auto_init": True,
+    }
+
+    with GitHubAPIClient(user) as client:
+        data = client.post(
+            "/user/repos",
+            json=payload,
+        )
+
+    return _repository_summary(data)
+
+
+def create_repository_branch(
+    user,
+    owner: str,
+    repository: str,
+    *,
+    base_branch: str,
+    branch_name: str,
+) -> dict:
+    """
+    Create a dedicated CloudForge branch from an existing base branch.
+
+    This operation creates a new Git reference. It does not push commits
+    or modify the base branch.
+    """
+
+    _validate_repository_identity(owner, repository)
+
+    # Validate the new CloudForge branch.
+    _validate_branch_name(branch_name)
+
+    # Validate the selected existing base branch.
+    _validate_git_branch_name(base_branch)
+
+    owner_path = quote(owner, safe="")
+    repository_path = quote(repository, safe="")
+
+    base_ref = quote(f"heads/{base_branch}", safe="/")
+
+    with GitHubAPIClient(user) as client:
+        # Resolve the selected base branch to its latest commit SHA.
+        base_data = client.get(
+            f"/repos/{owner_path}/{repository_path}/git/ref/{base_ref}"
+        )
+
+        if not isinstance(base_data, dict):
+            raise GitHubRepositoryValidationError(
+                "GitHub returned an invalid base branch reference."
+            )
+
+        object_data = base_data.get("object")
+
+        if not isinstance(object_data, dict):
+            raise GitHubRepositoryValidationError(
+                "The selected base branch has no valid commit reference."
+            )
+
+        base_sha = object_data.get("sha")
+
+        if (
+            not isinstance(base_sha, str)
+            or not re.fullmatch(r"[0-9a-fA-F]{40,64}", base_sha)
+        ):
+            raise GitHubRepositoryValidationError(
+                "GitHub returned an invalid base commit SHA."
+            )
+
+        # Create a new branch pointing to the base branch's current commit.
+        result = client.post(
+            f"/repos/{owner_path}/{repository_path}/git/refs",
+            json={
+                "ref": f"refs/heads/{branch_name}",
+                "sha": base_sha,
+            },
+        )
+
+    if not isinstance(result, dict):
+        raise GitHubRepositoryValidationError(
+            "GitHub returned an invalid branch creation response."
+        )
+
+    return {
+        "name": branch_name,
+        "ref": result.get("ref"),
+        "sha": base_sha,
+        "url": result.get("url"),
+        "base_branch": base_branch,
     }
