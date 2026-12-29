@@ -35,6 +35,16 @@ class BaseConfig:
         "http://127.0.0.1:5000/api/v1/auth/google/callback",
     )
 
+    # GitHub OAuth integration.
+    GITHUB_CLIENT_ID = os.getenv("GITHUB_CLIENT_ID")
+    GITHUB_CLIENT_SECRET = os.getenv("GITHUB_CLIENT_SECRET")
+    GITHUB_REDIRECT_URI = os.getenv("GITHUB_REDIRECT_URI")
+
+    # Encryption key for stored GitHub OAuth tokens.
+    GITHUB_TOKEN_ENCRYPTION_KEY = os.getenv(
+        "GITHUB_TOKEN_ENCRYPTION_KEY"
+    )
+
     # CloudForge browser authentication cookie.
     AUTH_COOKIE_NAME = "cloudforge_session"
     AUTH_COOKIE_HTTPONLY = True
