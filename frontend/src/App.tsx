@@ -13,6 +13,8 @@ import RegisterPage from '@/pages/public/RegisterPage'
 import AuthCallbackPage from '@/pages/public/AuthCallbackPage'
 import GuestGuard from '@/components/auth/GuestGuard'
 import ProfilePage from '@/pages/ProfilePage'
+import ForgotPasswordPage from '@/pages/public/ForgotPasswordPage'
+import ResetPasswordPage from '@/pages/public/ResetPasswordPage'
 
 function PlatformLayout() {
   return (
@@ -44,6 +46,24 @@ function App() {
         element={
         <GuestGuard>
         <RegisterPage />
+        </GuestGuard>
+        }
+      />
+
+      <Route
+        path="/forgot-password"
+        element={
+        <GuestGuard>
+        <ForgotPasswordPage />
+        </GuestGuard>
+        }
+      />
+
+      <Route
+        path="/reset-password"
+        element={
+        <GuestGuard>
+        <ResetPasswordPage />
         </GuestGuard>
         }
       />
