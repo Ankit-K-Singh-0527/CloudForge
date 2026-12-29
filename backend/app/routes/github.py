@@ -10,6 +10,7 @@ from app.services.github_account_service import (
     GitHubAccountConflict,
     GitHubAccountError,
     disconnect_github_account,
+     get_github_connection_status,
     link_github_account,
 )
 
@@ -161,4 +162,24 @@ def disconnect_github():
 
         return jsonify({
             "error": "Unable to disconnect the GitHub account."
+        }), 500
+
+
+@github_bp.get("/github/status")
+@require_auth
+def github_connection_status():
+    """Return the GitHub connection status of the authenticated user."""
+
+    try:
+        status = get_github_connection_status(g.current_user)
+
+        return jsonify(status), 200
+
+    except GitHubAccountError:
+        current_app.logger.exception(
+            "GitHub connection status retrieval failed."
+        )
+
+        return jsonify({
+            "error": "GitHub connection status could not be retrieved."
         }), 500

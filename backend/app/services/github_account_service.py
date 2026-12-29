@@ -231,3 +231,66 @@ def disconnect_github_account(user) -> bool:
         raise GitHubAccountServiceError(
             "GitHub account disconnection could not be completed."
         ) from exc
+
+
+def get_github_connection_status(user) -> dict:
+    """
+    Return safe GitHub connection information for a CloudForge user.
+
+    Never returns OAuth tokens or encrypted token values.
+    """
+
+    if user is None or not getattr(user, "id", None):
+        raise GitHubAccountError(
+            "A valid CloudForge user is required."
+        )
+
+    try:
+        connection = db.session.scalar(
+            select(GitHubConnection).where(
+                GitHubConnection.user_id == user.id
+            )
+        )
+
+        if connection is None:
+            return {
+                "connected": False,
+                "github_account": None,
+            }
+
+        return {
+            "connected": True,
+            "github_account": {
+                "id": connection.github_user_id,
+                "login": connection.github_login,
+                "avatar_url": connection.avatar_url,
+                "granted_scopes": connection.granted_scopes,
+                "connected_at": (
+                    connection.created_at.isoformat()
+                    if connection.created_at
+                    else None
+                ),
+                "last_verified_at": (
+                    connection.last_verified_at.isoformat()
+                    if connection.last_verified_at
+                    else None
+                ),
+                "access_token_expires_at": (
+                    connection.access_token_expires_at.isoformat()
+                    if connection.access_token_expires_at
+                    else None
+                ),
+            },
+        }
+
+    except SQLAlchemyError as exc:
+        db.session.rollback()
+        raise GitHubAccountServiceError(
+            "GitHub connection status could not be retrieved."
+        ) from exc
+
+    except Exception as exc:
+        db.session.rollback()
+        raise GitHubAccountServiceError(
+            "GitHub connection status could not be retrieved."
+        ) from exc
