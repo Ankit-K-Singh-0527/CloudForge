@@ -17,31 +17,25 @@ from app.services.github_account_service import (
 
 github_bp = Blueprint("github", __name__)
 
+def _normalize_github_scopes(scopes):
+    """Normalize GitHub's granted scopes into a set."""
+    if isinstance(scopes, str):
+        return set(scopes.replace(",", " ").split())
+
+    if isinstance(scopes, (list, tuple, set)):
+        return {
+            scope.strip()
+            for scope in scopes
+            if isinstance(scope, str) and scope.strip()
+        }
+
+    return set()
+
 
 def _settings_redirect(status: str):
     """Return the user to Settings with a GitHub connection result."""
     frontend_url = current_app.config["FRONTEND_URL"].rstrip("/")
     return redirect(f"{frontend_url}/settings?github={status}")
-
-
-@github_bp.post("/github/connect")
-@require_auth
-@require_csrf
-def connect_github():
-    """Start GitHub OAuth for the currently authenticated CloudForge user."""
-    github = oauth.create_client("github")
-
-    if github is None:
-        return jsonify({
-            "error": "GitHub integration is not configured."
-        }), 503
-
-    # Bind this OAuth attempt to the currently authenticated CloudForge user.
-    session["github_link_user_id"] = str(g.current_user.id)
-
-    return github.authorize_redirect(
-        current_app.config["GITHUB_REDIRECT_URI"]
-    )
 
 
 @github_bp.get("/github/callback")
@@ -70,6 +64,18 @@ def github_callback():
             )
             return _settings_redirect("failed")
 
+        # Ensure GitHub granted repository access.
+        granted_scopes = token.get("scope")
+        normalized_scopes = _normalize_github_scopes(granted_scopes)
+
+        if "repo" not in normalized_scopes:
+            current_app.logger.warning(
+                "GitHub OAuth completed without the required repo scope."
+            )
+            return _settings_redirect("insufficient_scope")
+
+        granted_scopes = " ".join(sorted(normalized_scopes))
+
         # Fetch identity directly from GitHub, not from browser-supplied data.
         response = github.get("user")
         response.raise_for_status()
@@ -89,11 +95,6 @@ def github_callback():
             or not github_login.strip()
         ):
             raise ValueError("GitHub identity information is invalid.")
-
-        granted_scopes = token.get("scope")
-
-        if isinstance(granted_scopes, list):
-            granted_scopes = " ".join(granted_scopes)
 
         link_github_account(
             user=g.current_user,
