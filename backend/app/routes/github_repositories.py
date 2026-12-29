@@ -22,6 +22,7 @@ from app.services.github_repository_service import (
     create_repository_branch,
     create_user_repository,
 )
+from app.services.github_publish_service import publish_project_files
 
 
 github_repositories_bp = Blueprint(
@@ -285,6 +286,47 @@ def github_create_repository_branch(owner: str, repository: str):
         return jsonify({
             "message": "CloudForge branch created successfully.",
             "branch": result,
+        }), 201
+
+    except (
+        GitHubAPIError,
+        GitHubTokenError,
+        GitHubRepositoryValidationError,
+    ) as exc:
+        return _github_error_response(exc)
+
+    except Exception as exc:
+        return _github_error_response(exc)
+
+
+@github_repositories_bp.post(
+    "/github/repositories/<string:owner>/<string:repository>/publish"
+)
+@require_auth
+@require_csrf
+def github_publish_repository_files(owner: str, repository: str):
+    """Publish project files to a dedicated CloudForge branch."""
+
+    try:
+        payload = request.get_json(silent=True)
+
+        if not isinstance(payload, dict):
+            raise GitHubRepositoryValidationError(
+                "A valid JSON request body is required."
+            )
+
+        result = publish_project_files(
+            g.current_user,
+            owner,
+            repository,
+            branch_name=payload.get("branch_name"),
+            commit_message=payload.get("commit_message"),
+            files=payload.get("files"),
+        )
+
+        return jsonify({
+            "message": "Project files published successfully.",
+            "publication": result,
         }), 201
 
     except (
