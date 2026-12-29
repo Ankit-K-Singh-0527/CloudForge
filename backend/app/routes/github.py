@@ -10,12 +10,13 @@ from app.services.github_account_service import (
     GitHubAccountConflict,
     GitHubAccountError,
     disconnect_github_account,
-     get_github_connection_status,
+    get_github_connection_status,
     link_github_account,
 )
 
 
 github_bp = Blueprint("github", __name__)
+
 
 def _normalize_github_scopes(scopes):
     """Normalize GitHub's granted scopes into a set."""
@@ -38,10 +39,49 @@ def _settings_redirect(status: str):
     return redirect(f"{frontend_url}/settings?github={status}")
 
 
+@github_bp.get("/github/connect")
+@require_auth
+def connect_github():
+    """
+    Start GitHub OAuth account linking for the authenticated CloudForge user.
+
+    Stores the current CloudForge user ID in the OAuth session so that
+    the callback can verify that the same user initiated the connection.
+    """
+
+    github = oauth.create_client("github")
+
+    if github is None:
+        return jsonify({
+            "error": "GitHub authentication is not configured."
+        }), 503
+
+    # Bind this OAuth attempt to the currently authenticated CloudForge user.
+    session["github_link_user_id"] = str(g.current_user.id)
+
+    try:
+        return github.authorize_redirect(
+            redirect_uri=current_app.config["GITHUB_REDIRECT_URI"]
+        )
+
+    except (OAuthError, RequestException, RuntimeError, ValueError):
+        # Remove the temporary binding if OAuth initiation fails.
+        session.pop("github_link_user_id", None)
+
+        current_app.logger.exception(
+            "GitHub OAuth initiation failed."
+        )
+
+        return jsonify({
+            "error": "GitHub account connection could not be started."
+        }), 500
+
+
 @github_bp.get("/github/callback")
 @require_auth
 def github_callback():
     """Verify GitHub OAuth and link the account without creating a new session."""
+
     github = oauth.create_client("github")
 
     if github is None:
