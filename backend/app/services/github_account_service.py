@@ -191,3 +191,43 @@ def link_github_account(
         raise GitHubAccountServiceError(
             "GitHub account linking could not be completed."
         ) from exc
+
+def disconnect_github_account(user) -> bool:
+    """
+    Disconnect the GitHub account linked to a CloudForge user.
+
+    Deletes the stored GitHub connection and encrypted tokens.
+    Does not delete or invalidate the CloudForge login session.
+    """
+
+    if user is None or not getattr(user, "id", None):
+        raise GitHubAccountError(
+            "A valid CloudForge user is required."
+        )
+
+    try:
+        connection = db.session.scalar(
+            select(GitHubConnection).where(
+                GitHubConnection.user_id == user.id
+            )
+        )
+
+        if connection is None:
+            return False
+
+        db.session.delete(connection)
+        db.session.commit()
+
+        return True
+
+    except SQLAlchemyError as exc:
+        db.session.rollback()
+        raise GitHubAccountServiceError(
+            "GitHub account disconnection could not be completed."
+        ) from exc
+
+    except Exception as exc:
+        db.session.rollback()
+        raise GitHubAccountServiceError(
+            "GitHub account disconnection could not be completed."
+        ) from exc

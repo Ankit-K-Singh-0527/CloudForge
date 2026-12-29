@@ -1,0 +1,164 @@
+
+from flask import Blueprint, current_app, g, jsonify, redirect, session
+
+from authlib.integrations.base_client.errors import OAuthError
+from requests.exceptions import RequestException
+
+from app.extensions import oauth
+from app.middleware import require_auth, require_csrf
+from app.services.github_account_service import (
+    GitHubAccountConflict,
+    GitHubAccountError,
+    disconnect_github_account,
+    link_github_account,
+)
+
+
+github_bp = Blueprint("github", __name__)
+
+
+def _settings_redirect(status: str):
+    """Return the user to Settings with a GitHub connection result."""
+    frontend_url = current_app.config["FRONTEND_URL"].rstrip("/")
+    return redirect(f"{frontend_url}/settings?github={status}")
+
+
+@github_bp.post("/github/connect")
+@require_auth
+@require_csrf
+def connect_github():
+    """Start GitHub OAuth for the currently authenticated CloudForge user."""
+    github = oauth.create_client("github")
+
+    if github is None:
+        return jsonify({
+            "error": "GitHub integration is not configured."
+        }), 503
+
+    # Bind this OAuth attempt to the currently authenticated CloudForge user.
+    session["github_link_user_id"] = str(g.current_user.id)
+
+    return github.authorize_redirect(
+        current_app.config["GITHUB_REDIRECT_URI"]
+    )
+
+
+@github_bp.get("/github/callback")
+@require_auth
+def github_callback():
+    """Verify GitHub OAuth and link the account without creating a new session."""
+    github = oauth.create_client("github")
+
+    if github is None:
+        session.pop("github_link_user_id", None)
+        return _settings_redirect("failed")
+
+    try:
+        # Authlib validates the OAuth state stored in its Flask session.
+        token = github.authorize_access_token()
+
+        # Ensure the OAuth attempt belongs to the currently logged-in user.
+        linked_user_id = session.pop("github_link_user_id", None)
+
+        if (
+            linked_user_id is None
+            or linked_user_id != str(g.current_user.id)
+        ):
+            current_app.logger.warning(
+                "GitHub OAuth callback user binding validation failed."
+            )
+            return _settings_redirect("failed")
+
+        # Fetch identity directly from GitHub, not from browser-supplied data.
+        response = github.get("user")
+        response.raise_for_status()
+        github_user = response.json()
+
+        if not isinstance(github_user, dict):
+            raise ValueError("Invalid GitHub user response.")
+
+        github_user_id = github_user.get("id")
+        github_login = github_user.get("login")
+        avatar_url = github_user.get("avatar_url")
+
+        if (
+            not isinstance(github_user_id, int)
+            or isinstance(github_user_id, bool)
+            or not isinstance(github_login, str)
+            or not github_login.strip()
+        ):
+            raise ValueError("GitHub identity information is invalid.")
+
+        granted_scopes = token.get("scope")
+
+        if isinstance(granted_scopes, list):
+            granted_scopes = " ".join(granted_scopes)
+
+        link_github_account(
+            user=g.current_user,
+            github_user_id=github_user_id,
+            github_login=github_login,
+            avatar_url=avatar_url,
+            access_token=token.get("access_token"),
+            refresh_token=token.get("refresh_token"),
+            token_type=token.get("token_type"),
+            granted_scopes=granted_scopes,
+            access_token_expires_in=token.get("expires_in"),
+            refresh_token_expires_in=token.get(
+                "refresh_token_expires_in"
+            ),
+        )
+
+        return _settings_redirect("connected")
+
+    except GitHubAccountConflict:
+        current_app.logger.info(
+            "GitHub account linking rejected due to an account conflict."
+        )
+        return _settings_redirect("account_conflict")
+
+    except GitHubAccountError:
+        current_app.logger.exception(
+            "GitHub account linking failed."
+        )
+        return _settings_redirect("failed")
+
+    except (OAuthError, RequestException, ValueError, TypeError):
+        current_app.logger.exception(
+            "GitHub OAuth callback failed."
+        )
+        return _settings_redirect("failed")
+
+    finally:
+        # Remove temporary user binding after the callback is processed.
+        session.pop("github_link_user_id", None)
+
+
+@github_bp.delete("/github/disconnect")
+@require_auth
+@require_csrf
+def disconnect_github():
+    """Disconnect the GitHub account of the authenticated CloudForge user."""
+
+    try:
+        disconnected = disconnect_github_account(g.current_user)
+
+        if not disconnected:
+            return jsonify({
+                "message": "No GitHub account is currently connected.",
+                "connected": False,
+            }), 200
+
+        return jsonify({
+            "message": "GitHub account disconnected successfully.",
+            "connected": False,
+        }), 200
+
+    except GitHubAccountError:
+        current_app.logger.exception(
+            "GitHub account disconnection failed."
+        )
+
+        return jsonify({
+            "error": "Unable to disconnect the GitHub account."
+        }), 500
