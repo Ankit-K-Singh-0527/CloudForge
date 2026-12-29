@@ -1,4 +1,9 @@
 
+import base64
+import json
+import re
+from uuid import uuid4
+
 from flask import Blueprint, current_app, g, jsonify, request
 
 from app.middleware import require_auth, require_csrf
@@ -22,7 +27,10 @@ from app.services.github_repository_service import (
     create_repository_branch,
     create_user_repository,
 )
-from app.services.github_publish_service import publish_project_files
+from app.services.github_publish_service import (
+    MAX_PUBLISH_FILES,
+    publish_project_files,
+)
 
 
 github_repositories_bp = Blueprint(
@@ -121,6 +129,28 @@ def _github_error_response(exc):
         "error": "An unexpected error occurred while accessing GitHub.",
         "code": "github_internal_error",
     }), 500
+
+
+def _github_publish_error_response(
+    exc,
+    stage: str,
+    repository: dict | None = None,
+):
+    response, status_code = _github_error_response(exc)
+
+    payload = response.get_json()
+
+    payload["stage"] = stage
+
+    if repository:
+        payload["repository"] = {
+            "name": repository.get("name"),
+            "full_name": repository.get("full_name"),
+            "url": repository.get("html_url"),
+            "private": repository.get("private"),
+        }
+
+    return jsonify(payload), status_code
 
 
 @github_repositories_bp.get("/github/repositories")
@@ -338,3 +368,163 @@ def github_publish_repository_files(owner: str, repository: str):
 
     except Exception as exc:
         return _github_error_response(exc)
+
+@github_repositories_bp.post("/github/publish")
+@require_auth
+@require_csrf
+def github_publish_uploaded_project():
+    """
+    Automatically create a GitHub repository and publish
+    an uploaded project folder to it.
+    """
+
+    stage = "repository_creation"
+    repository = None
+
+    try:
+        folder_name = request.form.get("folder_name", "").strip()
+        paths_json = request.form.get("paths")
+        uploaded_files = request.files.getlist("files")
+
+        if not folder_name:
+            raise GitHubRepositoryValidationError(
+                "A project folder name is required."
+            )
+
+        if not paths_json:
+            raise GitHubRepositoryValidationError(
+                "Project file paths are required."
+            )
+
+        try:
+            paths = json.loads(paths_json)
+        except (TypeError, ValueError) as exc:
+            raise GitHubRepositoryValidationError(
+                "Invalid project file paths."
+            ) from exc
+
+        if not isinstance(paths, list) or not paths:
+            raise GitHubRepositoryValidationError(
+                "At least one project file is required."
+            )
+
+        if len(uploaded_files) != len(paths):
+            raise GitHubRepositoryValidationError(
+                "Uploaded files and file paths do not match."
+            )
+
+        if len(uploaded_files) > MAX_PUBLISH_FILES:
+            raise GitHubRepositoryValidationError(
+                "Too many project files were uploaded."
+            )
+
+        # Temporarily read uploaded files into memory.
+        # CloudForge does not permanently store project files.
+        publish_files = []
+
+        for uploaded_file, relative_path in zip(
+            uploaded_files,
+            paths,
+        ):
+            if not uploaded_file or not uploaded_file.filename:
+                raise GitHubRepositoryValidationError(
+                    "An uploaded project file is invalid."
+                )
+
+            file_bytes = uploaded_file.stream.read()
+
+            publish_files.append({
+                "path": relative_path,
+                "content": base64.b64encode(
+                    file_bytes
+                ).decode("ascii"),
+                "encoding": "base64",
+            })
+
+        # Generate a unique repository name from the folder name.
+        repository_slug = re.sub(
+            r"[^A-Za-z0-9._-]+",
+            "-",
+            folder_name,
+        ).strip("._-")
+
+        if not repository_slug:
+            repository_slug = "cloudforge-project"
+
+        repository_name = (
+            f"{repository_slug[:85]}-cf-{uuid4().hex[:8]}"
+        )
+
+        # Step 1: Automatically create the GitHub repository.
+        stage = "repository_creation"
+
+        repository = create_user_repository(
+            g.current_user,
+            name=repository_name,
+            description="Project published through CloudForge.",
+            private=True,
+        )
+
+        owner = repository["owner"]["login"]
+        repository_name = repository["name"]
+        default_branch = repository["default_branch"]
+
+        if not owner or not default_branch:
+            raise GitHubRepositoryValidationError(
+                "GitHub returned incomplete repository information."
+            )
+
+        # Step 2: Automatically create the CloudForge branch.
+        stage = "branch_creation"
+
+        branch_name = "cloudforge/project-upload"
+
+        create_repository_branch(
+            g.current_user,
+            owner,
+            repository_name,
+            base_branch=default_branch,
+            branch_name=branch_name,
+        )
+
+        # Step 3: Publish the uploaded project files.
+        stage = "file_publishing"
+
+        publication = publish_project_files(
+            g.current_user,
+            owner,
+            repository_name,
+            branch_name=branch_name,
+            commit_message="Initial project upload via CloudForge",
+            files=publish_files,
+        )
+
+        # Step 4: Return the completed result.
+        return jsonify({
+            "message": "Project successfully published to GitHub.",
+            "repository": {
+                "name": repository_name,
+                "full_name": repository["full_name"],
+                "url": repository["html_url"],
+                "private": repository["private"],
+            },
+            "publication": publication,
+        }), 201
+
+    except (
+        GitHubAPIError,
+        GitHubTokenError,
+        GitHubRepositoryValidationError,
+    ) as exc:
+        return _github_publish_error_response(
+            exc,
+            stage,
+            repository,
+        )
+
+    except Exception as exc:
+        return _github_publish_error_response(
+            exc,
+            stage,
+            repository,
+        )
