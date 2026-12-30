@@ -82,6 +82,11 @@ class DockerExecution(db.Model):
         server_default="queued",
     )
 
+    current_stage: Mapped[str | None] = mapped_column(
+        String(50),
+        nullable=True,
+    )
+
     # Runner output and final publication information.
     result: Mapped[dict | None] = mapped_column(
         JSON,
