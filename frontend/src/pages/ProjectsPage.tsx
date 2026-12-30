@@ -28,6 +28,7 @@ import {
   githubPublishService,
   type GitHubPublishResponse,
 } from '@/services/githubPublishService'
+import { githubPublicationService } from '@/services/githubPublicationService'
 
 interface SelectedProject {
   folderName: string
@@ -113,6 +114,7 @@ export default function ProjectsPage() {
   const folderInputRef = useRef<HTMLInputElement>(null)
 
   const [connectionLoading, setConnectionLoading] = useState(true)
+  const [publicationLoading, setPublicationLoading] = useState(true)
   const [githubConnected, setGithubConnected] = useState(false)
 
   const [selectedProject, setSelectedProject] =
@@ -144,6 +146,33 @@ export default function ProjectsPage() {
       .finally(() => {
         if (active) {
           setConnectionLoading(false)
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+
+    githubPublicationService
+      .getLatestPublication()
+      .then((result) => {
+        if (active) {
+          setPublishResult(result)
+        }
+      })
+      .catch((publicationError: unknown) => {
+        console.error(
+          'Unable to restore the latest GitHub publication:',
+         publicationError,
+        )
+      })
+      .finally(() => {
+        if (active) {
+          setPublicationLoading(false)
         }
       })
 
@@ -376,7 +405,14 @@ export default function ProjectsPage() {
             onChange={handleFolderSelection}
           />
 
-          {!selectedProject && !publishResult && (
+          {publicationLoading && (
+            <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 p-5 text-sm text-muted-foreground">
+              <LoaderCircle className="size-4 animate-spin" />
+              Restoring your latest publication...
+            </div>
+          )}
+
+          {!publicationLoading && !selectedProject && !publishResult && (
             <button
               type="button"
               onClick={openFolderPicker}

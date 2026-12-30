@@ -32,6 +32,10 @@ from app.services.github_publish_service import (
     publish_project_files,
 )
 
+from app.services.github_publication_service import (
+    get_latest_publication,
+    save_publication,
+)
 
 github_repositories_bp = Blueprint(
     "github_repositories",
@@ -500,7 +504,7 @@ def github_publish_uploaded_project():
         )
 
         # Step 4: Return the completed result.
-        return jsonify({
+        result = {
             "message": "Project successfully published to GitHub.",
             "repository": {
                 "name": repository_name,
@@ -509,7 +513,12 @@ def github_publish_uploaded_project():
                 "private": repository["private"],
             },
             "publication": publication,
-        }), 201
+        }
+
+        # Persist publication metadata for restoration after refresh.
+        save_publication(g.current_user, result)
+
+        return jsonify(result), 201
 
     except (
         GitHubAPIError,
@@ -528,3 +537,24 @@ def github_publish_uploaded_project():
             stage,
             repository,
         )
+
+@github_repositories_bp.get("/github/publications/latest")
+@require_auth
+def github_latest_publication():
+    """Return the authenticated user's latest successful publication."""
+
+    try:
+        publication = get_latest_publication(g.current_user)
+
+        return jsonify({
+            "publication": publication,
+        }), 200
+
+    except Exception:
+        current_app.logger.exception(
+            "Unable to retrieve the latest GitHub publication."
+        )
+
+        return jsonify({
+            "error": "Unable to retrieve your latest GitHub publication.",
+        }), 500
