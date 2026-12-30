@@ -37,6 +37,24 @@ def create_app(config_name="development"):
             },
         )
 
+    # Register GitHub as an OAuth provider for account linking.
+    if (
+        app.config.get("GITHUB_CLIENT_ID")
+        and app.config.get("GITHUB_CLIENT_SECRET")
+        and app.config.get("GITHUB_REDIRECT_URI")
+    ):
+        oauth.register(
+            name="github",
+            client_id=app.config["GITHUB_CLIENT_ID"],
+            client_secret=app.config["GITHUB_CLIENT_SECRET"],
+            access_token_url="https://github.com/login/oauth/access_token",
+            authorize_url="https://github.com/login/oauth/authorize",
+            api_base_url="https://api.github.com/",
+            client_kwargs={
+                "scope": "read:user user:email repo",
+            },
+        )
+
     # Prevent production from running without a secure secret key.
     if config_name == "production" and not app.config.get("SECRET_KEY"):
         raise RuntimeError(

@@ -7,6 +7,8 @@ from app.models.workspace import Workspace
 from app.models.workspace_membership import WorkspaceMembership
 from app.models.user_session import UserSession
 from app.models.password_reset_token import PasswordResetToken
+from app.models.github_connection import GitHubConnection
+from app.models.github_publication import GitHubPublication
 
 __all__ = [
     "User",
@@ -18,4 +20,6 @@ __all__ = [
     "AuditEvent",
     "UserSession",
     "PasswordResetToken",
+    "GitHubConnection",
+    "GitHubPublication",
 ]

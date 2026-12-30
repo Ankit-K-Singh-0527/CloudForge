@@ -79,6 +79,12 @@ class User(db.Model):
         back_populates="user",
     )
 
+    github_connection: Mapped["GitHubConnection | None"] = relationship(
+        "GitHubConnection",
+        back_populates="user",
+        uselist=False,
+    )
+
     # Project and audit relationships
     created_projects: Mapped[list["Project"]] = relationship(
         "Project",
