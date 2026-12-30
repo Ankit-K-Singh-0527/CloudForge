@@ -9,6 +9,7 @@ from app.models.user_session import UserSession
 from app.models.password_reset_token import PasswordResetToken
 from app.models.github_connection import GitHubConnection
 from app.models.github_publication import GitHubPublication
+from app.models.docker_execution import DockerExecution
 
 __all__ = [
     "User",
@@ -22,4 +23,5 @@ __all__ = [
     "PasswordResetToken",
     "GitHubConnection",
     "GitHubPublication",
+    "DockerExecution",
 ]
