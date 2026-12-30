@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -16,6 +17,106 @@ EXECUTION_EXPIRY_HOURS = 1
 
 MAX_REPOSITORY_FILES = 100
 MAX_REPOSITORY_SIZE = 5 * 1024 * 1024
+
+SUPPORTED_RUNTIMES = {"node", "python"}
+
+BUILD_CONFIG_FIELDS = {
+    "runtime",
+    "version",
+    "install_command",
+    "build_command",
+    "start_command",
+    "port",
+}
+
+
+def validate_build_config(build_config: dict) -> dict:
+    """Validate and normalize the Docker build configuration."""
+
+    if not isinstance(build_config, dict):
+        raise DockerExecutionError(
+            "A valid build configuration is required."
+        )
+
+    if not build_config:
+        raise DockerExecutionError(
+            "Build configuration cannot be empty."
+        )
+
+    unknown_fields = set(build_config) - BUILD_CONFIG_FIELDS
+
+    if unknown_fields:
+        raise DockerExecutionError(
+            "Unsupported build configuration fields: "
+            + ", ".join(sorted(unknown_fields))
+        )
+
+    runtime = build_config.get("runtime")
+
+    if not isinstance(runtime, str):
+        raise DockerExecutionError("A valid runtime is required.")
+
+    runtime = runtime.strip().lower()
+
+    if runtime not in SUPPORTED_RUNTIMES:
+        raise DockerExecutionError(
+            "Supported runtimes are Node.js and Python."
+        )
+
+    version = build_config.get("version")
+
+    if (
+        not isinstance(version, str)
+        or not re.fullmatch(r"\d+(?:\.\d+){0,2}", version.strip())
+    ):
+        raise DockerExecutionError(
+            "A valid runtime version is required."
+        )
+
+    install_command = build_config.get("install_command")
+    start_command = build_config.get("start_command")
+    build_command = build_config.get("build_command", "")
+
+    for field_name, command in (
+        ("install_command", install_command),
+        ("start_command", start_command),
+    ):
+        if (
+            not isinstance(command, str)
+            or not command.strip()
+            or len(command) > 500
+        ):
+            raise DockerExecutionError(
+                f"A valid {field_name} is required."
+            )
+
+    if (
+        not isinstance(build_command, str)
+        or len(build_command) > 500
+    ):
+        raise DockerExecutionError(
+            "Build command must be a string of at most 500 characters."
+        )
+
+    port = build_config.get("port")
+
+    if (
+        isinstance(port, bool)
+        or not isinstance(port, int)
+        or not 1 <= port <= 65535
+    ):
+        raise DockerExecutionError(
+            "Port must be an integer between 1 and 65535."
+        )
+
+    return {
+        "runtime": runtime,
+        "version": version.strip(),
+        "install_command": install_command.strip(),
+        "build_command": build_command.strip(),
+        "start_command": start_command.strip(),
+        "port": port,
+    }
 
 
 class DockerExecutionError(Exception):
@@ -47,10 +148,7 @@ def create_docker_execution(
     if not isinstance(branch, str) or not branch.strip():
         raise DockerExecutionError("A repository branch is required.")
 
-    if not isinstance(build_config, dict) or not build_config:
-        raise DockerExecutionError(
-            "A valid build configuration is required."
-        )
+    build_config = validate_build_config(build_config)
 
     # Retrieve the exact repository files from the selected branch.
     snapshot = retrieve_repository_snapshot(
