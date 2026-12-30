@@ -37,6 +37,4 @@ jobs:
         env:
           EXECUTION_ID: ${{ inputs.execution_id }}
           CLOUDFORGE_API_URL: ${{ vars.CLOUDFORGE_API_URL }}
-          ACTIONS_ID_TOKEN_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
-          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
         run: python runner/docker_execution.py
