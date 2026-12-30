@@ -6,6 +6,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.extensions import db
 from app.models import DockerExecution
 from app.services.github_project_service import retrieve_repository_snapshot
+from app.services.github_workflow_dispatch_service import (
+    GitHubWorkflowDispatchError,
+    dispatch_docker_execution,
+)
 
 
 EXECUTION_EXPIRY_HOURS = 1
@@ -94,14 +98,34 @@ def create_docker_execution(
         db.session.add(execution)
         db.session.commit()
 
-        return execution
-
     except SQLAlchemyError as exc:
         db.session.rollback()
 
         raise DockerExecutionError(
             "Unable to save the Docker execution request."
         ) from exc
+
+    # Trigger the central GitHub Actions Docker runner.
+    try:
+        dispatch_docker_execution(str(execution.id))
+
+    except GitHubWorkflowDispatchError as exc:
+        execution.status = "failed"
+        execution.error_message = str(exc)
+        execution.completed_at = datetime.now(timezone.utc)
+
+        try:
+            db.session.commit()
+
+        except SQLAlchemyError:
+            db.session.rollback()
+
+        raise DockerExecutionError(
+            "Unable to start the Docker runner. "
+            "Please try again later."
+        ) from exc
+
+    return execution
 
 
 def get_user_docker_execution(
