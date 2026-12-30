@@ -423,3 +423,167 @@ def create_repository_branch(
         "url": result.get("url"),
         "base_branch": base_branch,
     }
+
+
+def get_repository_tree(
+    user,
+    owner: str,
+    repository: str,
+    *,
+    branch: str,
+) -> dict:
+    """
+    Retrieve the complete recursive file and directory tree
+    for a selected repository branch.
+    """
+
+    _validate_repository_identity(owner, repository)
+    _validate_git_branch_name(branch)
+
+    owner_path = quote(owner, safe="")
+    repository_path = quote(repository, safe="")
+    branch_ref = quote(f"heads/{branch}", safe="/")
+
+    with GitHubAPIClient(user) as client:
+        # Resolve the selected branch to its current commit.
+        reference = client.get(
+            f"/repos/{owner_path}/{repository_path}/git/ref/{branch_ref}"
+        )
+
+        if not isinstance(reference, dict):
+            raise GitHubRepositoryValidationError(
+                "GitHub returned an invalid branch reference."
+            )
+
+        commit_object = reference.get("object")
+
+        if not isinstance(commit_object, dict):
+            raise GitHubRepositoryValidationError(
+                "The selected branch has no valid commit."
+            )
+
+        commit_sha = commit_object.get("sha")
+
+        if (
+            not isinstance(commit_sha, str)
+            or not re.fullmatch(r"[0-9a-fA-F]{40,64}", commit_sha)
+        ):
+            raise GitHubRepositoryValidationError(
+                "GitHub returned an invalid commit SHA."
+            )
+
+        # Retrieve all files and directories from the commit tree.
+        tree_data = client.get(
+            f"/repos/{owner_path}/{repository_path}/git/trees/{commit_sha}",
+            params={"recursive": "1"},
+        )
+
+    if not isinstance(tree_data, dict):
+        raise GitHubRepositoryValidationError(
+            "GitHub returned an invalid repository tree."
+        )
+
+    if tree_data.get("truncated"):
+        raise GitHubRepositoryValidationError(
+            "The repository tree is too large to retrieve completely."
+        )
+
+    entries = tree_data.get("tree")
+
+    if not isinstance(entries, list):
+        raise GitHubRepositoryValidationError(
+            "GitHub returned an invalid repository tree."
+        )
+
+    items = []
+
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+
+        entry_type = entry.get("type")
+
+        if entry_type not in {"blob", "tree"}:
+            continue
+
+        path = entry.get("path")
+        sha = entry.get("sha")
+
+        if not isinstance(path, str) or not isinstance(sha, str):
+            continue
+
+        items.append({
+            "path": path,
+            "type": "file" if entry_type == "blob" else "directory",
+            "sha": sha,
+            "size": entry.get("size") if entry_type == "blob" else None,
+            "mode": entry.get("mode"),
+        })
+
+    return {
+        "repository": f"{owner}/{repository}",
+        "branch": branch,
+        "commit_sha": commit_sha,
+        "count": len(items),
+        "tree": items,
+    }
+
+
+
+def get_repository_blob(
+    user,
+    owner: str,
+    repository: str,
+    *,
+    sha: str,
+) -> dict:
+    """
+    Retrieve the content of a Git blob from an accessible repository.
+
+    The SHA comes from a file entry returned by get_repository_tree().
+    Content is returned in Base64 to preserve both text and binary files.
+    """
+
+    _validate_repository_identity(owner, repository)
+
+    if (
+        not isinstance(sha, str)
+        or not re.fullmatch(r"[0-9a-fA-F]{40,64}", sha)
+    ):
+        raise GitHubRepositoryValidationError(
+            "A valid Git blob SHA is required."
+        )
+
+    owner_path = quote(owner, safe="")
+    repository_path = quote(repository, safe="")
+    blob_sha = quote(sha, safe="")
+
+    with GitHubAPIClient(user) as client:
+        blob_data = client.get(
+            f"/repos/{owner_path}/{repository_path}/git/blobs/{blob_sha}"
+        )
+
+    if not isinstance(blob_data, dict):
+        raise GitHubRepositoryValidationError(
+            "GitHub returned an invalid file blob."
+        )
+
+    content = blob_data.get("content")
+    encoding = blob_data.get("encoding")
+    returned_sha = blob_data.get("sha")
+
+    if (
+        not isinstance(content, str)
+        or encoding != "base64"
+        or returned_sha != sha
+    ):
+        raise GitHubRepositoryValidationError(
+            "GitHub returned invalid or incomplete file content."
+        )
+
+    return {
+        "sha": returned_sha,
+        "encoding": encoding,
+        "size": blob_data.get("size"),
+        "content": content,
+    }

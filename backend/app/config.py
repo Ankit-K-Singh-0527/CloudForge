@@ -45,6 +45,26 @@ class BaseConfig:
         "GITHUB_TOKEN_ENCRYPTION_KEY"
     )
 
+        # GitHub Actions Docker runner configuration.
+    CLOUDFORGE_RUNNER_DISPATCH_TOKEN = os.getenv(
+        "CLOUDFORGE_RUNNER_DISPATCH_TOKEN"
+    )
+
+    CLOUDFORGE_RUNNER_REPOSITORY = os.getenv(
+        "CLOUDFORGE_RUNNER_REPOSITORY",
+        "Ankit-K-Singh-0527/CloudForge",
+    )
+
+    CLOUDFORGE_RUNNER_WORKFLOW = os.getenv(
+        "CLOUDFORGE_RUNNER_WORKFLOW",
+        "docker-execution.yml",
+    )
+
+    CLOUDFORGE_RUNNER_REF = os.getenv(
+        "CLOUDFORGE_RUNNER_REF",
+        "develop",
+    )
+
     # CloudForge browser authentication cookie.
     AUTH_COOKIE_NAME = "cloudforge_session"
     AUTH_COOKIE_HTTPONLY = True

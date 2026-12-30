@@ -22,6 +22,8 @@ from app.services.github_token_manager import (
 from app.services.github_repository_service import (
     GitHubRepositoryValidationError,
     get_repository,
+    get_repository_blob,
+    get_repository_tree,
     list_repository_branches,
     list_user_repositories,
     create_repository_branch,
@@ -243,6 +245,70 @@ def github_repository_branches(owner: str, repository: str):
         )
 
         return jsonify(result), 200
+
+    except (
+        GitHubAPIError,
+        GitHubTokenError,
+        GitHubRepositoryValidationError,
+    ) as exc:
+        return _github_error_response(exc)
+
+    except Exception as exc:
+        return _github_error_response(exc)
+
+@github_repositories_bp.get(
+    "/github/repositories/<string:owner>/<string:repository>/tree"
+)
+@require_auth
+def github_repository_tree(owner: str, repository: str):
+    """Retrieve the recursive file and directory tree of a branch."""
+
+    try:
+        branch = request.args.get("branch", "").strip()
+
+        if not branch:
+            raise GitHubRepositoryValidationError(
+                "A repository branch is required."
+            )
+
+        result = get_repository_tree(
+            g.current_user,
+            owner,
+            repository,
+            branch=branch,
+        )
+
+        return jsonify(result), 200
+
+    except (
+        GitHubAPIError,
+        GitHubTokenError,
+        GitHubRepositoryValidationError,
+    ) as exc:
+        return _github_error_response(exc)
+
+    except Exception as exc:
+        return _github_error_response(exc)
+
+
+@github_repositories_bp.get(
+    "/github/repositories/<string:owner>/<string:repository>/blobs/<string:sha>"
+)
+@require_auth
+def github_repository_blob(owner: str, repository: str, sha: str):
+    """Retrieve a repository file's content using its Git blob SHA."""
+
+    try:
+        result = get_repository_blob(
+            g.current_user,
+            owner,
+            repository,
+            sha=sha,
+        )
+
+        return jsonify({
+            "blob": result,
+        }), 200
 
     except (
         GitHubAPIError,
