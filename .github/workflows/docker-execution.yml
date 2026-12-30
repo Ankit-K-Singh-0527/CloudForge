@@ -1,0 +1,40 @@
+name: CloudForge Docker Execution
+
+on:
+  workflow_dispatch:
+    inputs:
+      execution_id:
+        description: CloudForge Docker execution ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: cloudforge-docker-${{ inputs.execution_id }}
+  cancel-in-progress: false
+
+jobs:
+  docker-execution:
+    name: Build and execute project
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout CloudForge runner
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Execute Docker workflow
+        env:
+          EXECUTION_ID: ${{ inputs.execution_id }}
+          CLOUDFORGE_API_URL: ${{ vars.CLOUDFORGE_API_URL }}
+        run: python runner/docker_execution.py
