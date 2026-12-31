@@ -12,13 +12,20 @@ import {
   RefreshCw,
   ShieldCheck,
   Terminal,
+  Settings2,
+  Code2,
 } from 'lucide-react'
 import { Link } from 'react-router'
 
-import { githubService, type GitHubConnectionStatus } from '@/services/githubService'
+import {
+  githubService,
+  type GitHubConnectionStatus,
+} from '@/services/githubService'
+
 import {
   dockerService,
   type DockerBranch,
+  type DockerBuildConfig,
   type DockerRepository,
 } from '@/services/dockerService'
 
@@ -26,6 +33,29 @@ interface Feedback {
   type: 'error' | 'success'
   message: string
 }
+
+const NODE_DEFAULTS: DockerBuildConfig = {
+  runtime: 'node',
+  version: '22',
+  install_command: 'npm install',
+  build_command: 'npm run build',
+  start_command: 'npm run start',
+  port: 3000,
+}
+
+const PYTHON_DEFAULTS: DockerBuildConfig = {
+  runtime: 'python',
+  version: '3.12',
+  install_command: 'pip install -r requirements.txt',
+  build_command: '',
+  start_command: 'python app.py',
+  port: 8000,
+}
+
+const inputClassName =
+  'h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50'
+
+const labelClassName = 'text-sm font-medium'
 
 function getErrorMessage(error: unknown): string {
   if (
@@ -105,6 +135,10 @@ export default function DockerPage() {
 
   const [feedback, setFeedback] = useState<Feedback | null>(null)
 
+  // Docker build configuration
+  const [buildConfig, setBuildConfig] =
+    useState<DockerBuildConfig>(NODE_DEFAULTS)
+
   const loadRepositories = async () => {
     setIsLoadingRepositories(true)
     setFeedback(null)
@@ -131,8 +165,7 @@ export default function DockerPage() {
       if (availableRepositories.length === 0) {
         setFeedback({
           type: 'success',
-          message:
-            'No repositories were found for this GitHub account.',
+          message: 'No repositories were found for this GitHub account.',
         })
       }
     } catch (error) {
@@ -210,10 +243,9 @@ export default function DockerPage() {
 
         setBranches(availableBranches)
 
-        const defaultBranch =
-          repositories.find(
-            (item) => item.full_name === selectedRepository,
-          )?.default_branch
+        const defaultBranch = repositories.find(
+          (item) => item.full_name === selectedRepository,
+        )?.default_branch
 
         const preferredBranch = availableBranches.find(
           (branch) => branch.name === defaultBranch,
@@ -257,6 +289,22 @@ export default function DockerPage() {
     if (!connection?.connected) return
 
     await loadRepositories()
+  }
+
+  const handleRuntimeChange = (runtime: 'node' | 'python') => {
+    setBuildConfig(
+      runtime === 'node' ? NODE_DEFAULTS : PYTHON_DEFAULTS,
+    )
+  }
+
+  const updateBuildConfig = <K extends keyof DockerBuildConfig>(
+    key: K,
+    value: DockerBuildConfig[K],
+  ) => {
+    setBuildConfig((current) => ({
+      ...current,
+      [key]: value,
+    }))
   }
 
   const selectedRepositoryDetails = repositories.find(
@@ -371,7 +419,7 @@ export default function DockerPage() {
               </h2>
 
               <p className="mt-1 text-sm text-muted-foreground">
-                Select a GitHub project and its source branch.
+                Select a GitHub project and configure its Docker build.
               </p>
             </div>
           </div>
@@ -437,7 +485,7 @@ export default function DockerPage() {
                 <div className="space-y-2">
                   <label
                     htmlFor="docker-repository"
-                    className="text-sm font-medium"
+                    className={labelClassName}
                   >
                     GitHub repository
                   </label>
@@ -451,7 +499,7 @@ export default function DockerPage() {
                     disabled={
                       isLoadingRepositories || repositories.length === 0
                     }
-                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                    className={inputClassName}
                   >
                     {repositories.length === 0 && (
                       <option value="">
@@ -475,7 +523,7 @@ export default function DockerPage() {
                 <div className="space-y-2">
                   <label
                     htmlFor="docker-branch"
-                    className="text-sm font-medium"
+                    className={labelClassName}
                   >
                     Source branch
                   </label>
@@ -491,7 +539,7 @@ export default function DockerPage() {
                       !selectedRepository ||
                       branches.length === 0
                     }
-                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                    className={inputClassName}
                   >
                     {branches.length === 0 && (
                       <option value="">
@@ -591,6 +639,243 @@ export default function DockerPage() {
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+
+        {/* Docker configuration */}
+        <div className="border-t border-border p-5 sm:p-6">
+          <div className="mb-6 flex items-center gap-3">
+            <div className="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Settings2 className="size-5" />
+            </div>
+
+            <div>
+              <h3 className="font-semibold">Docker build configuration</h3>
+
+              <p className="mt-1 text-sm text-muted-foreground">
+                Define the runtime and commands CloudForge should use
+                to build and start your application.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-2">
+            {/* Runtime */}
+            <div className="space-y-2">
+              <label
+                htmlFor="docker-runtime"
+                className={labelClassName}
+              >
+                Application runtime
+              </label>
+
+              <select
+                id="docker-runtime"
+                value={buildConfig.runtime}
+                onChange={(event) =>
+                  handleRuntimeChange(
+                    event.target.value as 'node' | 'python',
+                  )
+                }
+                className={inputClassName}
+              >
+                <option value="node">Node.js</option>
+                <option value="python">Python</option>
+              </select>
+
+              <p className="text-xs text-muted-foreground">
+                Select the technology used by your application.
+              </p>
+            </div>
+
+            {/* Version */}
+            <div className="space-y-2">
+              <label
+                htmlFor="docker-version"
+                className={labelClassName}
+              >
+                Runtime version
+              </label>
+
+              <select
+                id="docker-version"
+                value={buildConfig.version}
+                onChange={(event) =>
+                  updateBuildConfig('version', event.target.value)
+                }
+                className={inputClassName}
+              >
+                {buildConfig.runtime === 'node' ? (
+                  <>
+                    <option value="20">Node.js 20</option>
+                    <option value="22">Node.js 22</option>
+                    <option value="24">Node.js 24</option>
+                  </>
+                ) : (
+                  <>
+                    <option value="3.10">Python 3.10</option>
+                    <option value="3.11">Python 3.11</option>
+                    <option value="3.12">Python 3.12</option>
+                    <option value="3.13">Python 3.13</option>
+                  </>
+                )}
+              </select>
+
+              <p className="text-xs text-muted-foreground">
+                Choose the runtime version for the Docker environment.
+              </p>
+            </div>
+
+            {/* Install command */}
+            <div className="space-y-2">
+              <label
+                htmlFor="docker-install-command"
+                className={labelClassName}
+              >
+                Dependency installation command
+              </label>
+
+              <input
+                id="docker-install-command"
+                type="text"
+                value={buildConfig.install_command}
+                onChange={(event) =>
+                  updateBuildConfig(
+                    'install_command',
+                    event.target.value,
+                  )
+                }
+                placeholder={
+                  buildConfig.runtime === 'node'
+                    ? 'npm install'
+                    : 'pip install -r requirements.txt'
+                }
+                className={`${inputClassName} font-mono`}
+              />
+
+              <p className="text-xs text-muted-foreground">
+                Command used to install application dependencies.
+              </p>
+            </div>
+
+            {/* Build command */}
+            <div className="space-y-2">
+              <label
+                htmlFor="docker-build-command"
+                className={labelClassName}
+              >
+                Build command
+              </label>
+
+              <input
+                id="docker-build-command"
+                type="text"
+                value={buildConfig.build_command}
+                onChange={(event) =>
+                  updateBuildConfig(
+                    'build_command',
+                    event.target.value,
+                  )
+                }
+                placeholder="Optional build command"
+                className={`${inputClassName} font-mono`}
+              />
+
+              <p className="text-xs text-muted-foreground">
+                Leave empty if your application does not require a
+                separate build step.
+              </p>
+            </div>
+
+            {/* Start command */}
+            <div className="space-y-2">
+              <label
+                htmlFor="docker-start-command"
+                className={labelClassName}
+              >
+                Application start command
+              </label>
+
+              <input
+                id="docker-start-command"
+                type="text"
+                value={buildConfig.start_command}
+                onChange={(event) =>
+                  updateBuildConfig(
+                    'start_command',
+                    event.target.value,
+                  )
+                }
+                placeholder="Application start command"
+                className={`${inputClassName} font-mono`}
+              />
+
+              <p className="text-xs text-muted-foreground">
+                Command used to launch your application container.
+              </p>
+            </div>
+
+            {/* Port */}
+            <div className="space-y-2">
+              <label
+                htmlFor="docker-port"
+                className={labelClassName}
+              >
+                Application port
+              </label>
+
+              <input
+                id="docker-port"
+                type="number"
+                min={1}
+                max={65535}
+                value={buildConfig.port}
+                onChange={(event) =>
+                  updateBuildConfig(
+                    'port',
+                    Number(event.target.value),
+                  )
+                }
+                className={inputClassName}
+              />
+
+              <p className="text-xs text-muted-foreground">
+                Port on which the application listens inside the
+                container.
+              </p>
+            </div>
+          </div>
+
+          {/* Configuration preview */}
+          <div className="mt-6 overflow-hidden rounded-xl border border-border bg-background">
+            <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+              <Code2 className="size-4 text-primary" />
+
+              <span className="text-sm font-medium">
+                Configuration preview
+              </span>
+
+              <span className="ml-auto text-xs text-muted-foreground">
+                JSON
+              </span>
+            </div>
+
+            <pre className="overflow-x-auto p-4 text-xs leading-6 text-muted-foreground">
+              <code>
+                {JSON.stringify(buildConfig, null, 2)}
+              </code>
+            </pre>
+          </div>
+
+          <div className="mt-4 flex items-start gap-3 rounded-lg border border-blue-500/20 bg-blue-500/5 p-4">
+            <ShieldCheck className="mt-0.5 size-5 shrink-0 text-blue-500" />
+
+            <p className="text-xs leading-5 text-muted-foreground">
+              These settings are currently stored in the page state.
+              They have not been submitted to the backend or used to
+              execute a Docker build. Verify the commands against
+              your repository before execution.
+            </p>
           </div>
         </div>
 
