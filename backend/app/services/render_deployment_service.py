@@ -1,6 +1,5 @@
 
 import re
-from pathlib import PurePosixPath
 from uuid import UUID
 
 from sqlalchemy import select
@@ -92,21 +91,24 @@ def _validate_relative_directory(
     if (
         not isinstance(value, str)
         or len(value) > 512
+        or not value.strip()
         or value.startswith("/")
+        or value.endswith("/")
         or "\\" in value
+        or "\x00" in value
     ):
         raise RenderDeploymentValidationError(
             f"{field_name} must be a relative directory path."
         )
 
-    path = PurePosixPath(value)
+    parts = value.split("/")
 
-    if any(part in {"", ".", ".."} for part in path.parts):
+    if any(part in {"", ".", ".."} for part in parts):
         raise RenderDeploymentValidationError(
             f"{field_name} contains an invalid path component."
         )
 
-    return value.rstrip("/")
+    return value
 
 
 def _validate_service_name(value) -> str:
@@ -313,7 +315,10 @@ def _build_render_payload(
     elif service_type == "web_service":
         runtime = config.get("runtime")
 
-        if runtime not in ALLOWED_RUNTIMES:
+        if (
+            not isinstance(runtime, str)
+            or runtime not in ALLOWED_RUNTIMES
+        ):
             raise RenderDeploymentValidationError(
                 "The selected runtime is not supported."
             )
@@ -332,7 +337,10 @@ def _build_render_payload(
 
         region = config.get("region", "singapore")
 
-        if region not in ALLOWED_REGIONS:
+        if (
+            not isinstance(region, str)
+            or region not in ALLOWED_REGIONS
+        ):
             raise RenderDeploymentValidationError(
                 "The selected Render region is not supported."
             )
@@ -392,7 +400,10 @@ def create_render_deployment(
 
     service_type = config.get("service_type")
 
-    if service_type not in ALLOWED_SERVICE_TYPES:
+    if (
+        not isinstance(service_type, str)
+        or service_type not in ALLOWED_SERVICE_TYPES
+    ):
         raise RenderDeploymentValidationError(
             "Only Static Sites and Web Services are supported."
         )
