@@ -178,7 +178,8 @@ def restore_repository(snapshot):
             raise RunnerError("Unsupported repository file encoding.")
 
         try:
-            decoded = base64.b64decode(content, validate=True)
+            normalized_content = "".join(content.split())
+            decoded = base64.b64decode(normalized_content, validate=True)
         except Exception as exc:
             raise RunnerError(
                 f"Unable to decode repository file: {relative_path}"
