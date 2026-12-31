@@ -2,6 +2,8 @@
 import re
 from uuid import UUID
 
+from datetime import datetime
+
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -527,3 +529,217 @@ def get_user_render_deployment(
         raise RenderDeploymentPersistenceError(
             "The Render deployment could not be retrieved."
         ) from exc
+
+
+def _parse_render_timestamp(value) -> datetime | None:
+    """Convert a Render ISO timestamp into a Python datetime."""
+
+    if not isinstance(value, str) or not value.strip():
+        return None
+
+    try:
+        return datetime.fromisoformat(
+            value.replace("Z", "+00:00")
+        )
+
+    except ValueError:
+        return None
+
+
+def _extract_latest_render_deploy(deployments) -> dict | None:
+    """Extract the newest deployment from Render's paginated response."""
+
+    if not isinstance(deployments, list) or not deployments:
+        return None
+
+    first_item = deployments[0]
+
+    if not isinstance(first_item, dict):
+        raise RenderDeploymentError(
+            "Render returned an invalid deployment response."
+        )
+
+    deploy = first_item.get("deploy", first_item)
+
+    if (
+        not isinstance(deploy, dict)
+        or not isinstance(deploy.get("id"), str)
+    ):
+        raise RenderDeploymentError(
+            "Render returned an invalid deployment record."
+        )
+
+    return deploy
+
+
+def refresh_render_deployment(
+    user,
+    deployment_id: UUID,
+) -> RenderDeployment | None:
+    """
+    Refresh a deployment's service information and latest deploy status.
+
+    The deployment is always retrieved using the authenticated user's ID.
+    """
+
+    deployment = get_user_render_deployment(
+        user,
+        deployment_id,
+    )
+
+    if deployment is None:
+        return None
+
+    client, _ = get_user_render_client(user)
+
+    try:
+        service_response = client.get_service(
+            deployment.render_service_id
+        )
+
+        if not isinstance(service_response, dict):
+            raise RenderDeploymentError(
+                "Render returned an invalid service response."
+            )
+
+        service = service_response.get(
+            "service",
+            service_response,
+        )
+
+        if (
+            not isinstance(service, dict)
+            or service.get("id") != deployment.render_service_id
+        ):
+            raise RenderDeploymentError(
+                "Render returned an unexpected service."
+            )
+
+        service_details = service.get("serviceDetails")
+
+        if isinstance(service_details, dict):
+            service_url = service_details.get("url")
+
+            if isinstance(service_url, str):
+                deployment.service_url = service_url
+
+        dashboard_url = service.get("dashboardUrl")
+
+        if isinstance(dashboard_url, str):
+            deployment.dashboard_url = dashboard_url
+
+        deploy_responses = client.list_deploys(
+            deployment.render_service_id,
+            limit=1,
+        )
+
+        latest_deploy = _extract_latest_render_deploy(
+            deploy_responses
+        )
+
+        if latest_deploy is not None:
+            deployment.latest_deploy_id = latest_deploy["id"]
+
+            deploy_status = latest_deploy.get("status")
+
+            if isinstance(deploy_status, str):
+                deployment.latest_deploy_status = deploy_status
+
+            # Only update the last-deployed timestamp when Render
+            # reports that the deployment has finished.
+            finished_at = _parse_render_timestamp(
+                latest_deploy.get("finishedAt")
+            )
+
+            if finished_at is not None:
+                deployment.last_deployed_at = finished_at
+
+        try:
+            db.session.commit()
+
+        except SQLAlchemyError as exc:
+            db.session.rollback()
+
+            raise RenderDeploymentPersistenceError(
+                "Updated Render deployment information "
+                "could not be saved."
+            ) from exc
+
+        return deployment
+
+    finally:
+        client.close()
+
+
+def trigger_render_redeployment(
+    user,
+    deployment_id: UUID,
+    *,
+    clear_cache: bool = False,
+) -> RenderDeployment | None:
+    """
+    Trigger a new Render deployment for a CloudForge-owned service.
+
+    The browser supplies only the CloudForge deployment ID.
+    The Render service ID is retrieved from the database.
+    """
+
+    if not isinstance(clear_cache, bool):
+        raise RenderDeploymentValidationError(
+            "clear_cache must be a boolean."
+        )
+
+    deployment = get_user_render_deployment(
+        user,
+        deployment_id,
+    )
+
+    if deployment is None:
+        return None
+
+    client, _ = get_user_render_client(user)
+
+    try:
+        response = client.trigger_deploy(
+            deployment.render_service_id,
+            clear_cache=clear_cache,
+        )
+
+        if not isinstance(response, dict):
+            raise RenderDeploymentError(
+                "Render returned an invalid redeployment response."
+            )
+
+        deploy = response.get("deploy", response)
+
+        if (
+            not isinstance(deploy, dict)
+            or not isinstance(deploy.get("id"), str)
+        ):
+            raise RenderDeploymentError(
+                "Render did not return a valid deployment ID."
+            )
+
+        deployment.latest_deploy_id = deploy["id"]
+
+        deploy_status = deploy.get("status")
+
+        if isinstance(deploy_status, str):
+            deployment.latest_deploy_status = deploy_status
+
+        try:
+            db.session.commit()
+
+        except SQLAlchemyError as exc:
+            db.session.rollback()
+
+            raise RenderDeploymentPersistenceError(
+                "Render accepted the redeployment, but CloudForge "
+                "could not save its deployment information. "
+                f"Render deploy ID: {deploy['id']}"
+            ) from exc
+
+        return deployment
+
+    finally:
+        client.close()
