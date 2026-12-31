@@ -1,132 +1,502 @@
 # CloudForge
 
-**A developer-first deployment automation and infrastructure orchestration platform.**
+**Infrastructure, orchestrated.**
 
-CloudForge aims to simplify application deployment by bringing source management, project detection, containerization, infrastructure provisioning, deployment orchestration and application management into one platform.
+CloudForge is a developer-focused deployment orchestration platform. It
+brings GitHub source integration, Docker build execution, and deployment
+workflows into one web interface.
 
-Instead of manually coordinating tools such as Git, Docker, Terraform and AWS, developers will be able to manage their deployment workflows through a unified web dashboard and CLI.
+The current implementation connects a user's GitHub account, lets them
+select a repository and branch, creates a source snapshot, dispatches a
+Docker execution workflow to GitHub Actions, and publishes the generated
+Dockerfile and execution output back to the user's repository.
 
-> **Development status:** CloudForge is actively under development. The frontend and backend foundations, database connectivity, health endpoints and responsive dashboard shell are implemented. Authentication, project management, Runner execution and automated cloud deployments are planned implementation stages. Dashboard preview data is illustrative and is not live AWS infrastructure data.
+The next planned capability is direct application deployment through
+Vercel (frontend) and Render (backend).
 
----
+> **Project status:** GitHub integration and Docker execution
+> integration are implemented. The Vercel/Render application deployment
+> workflow is the remaining major integration. The CLI and broader
+> infrastructure automation areas are not presented as completed
+> features.
+
+------------------------------------------------------------------------
 
 ## Table of Contents
 
-1. [Project Overview](#project-overview)
-2. [Current Technology Stack](#current-technology-stack)
-3. [Repository Structure](#repository-structure)
-4. [Prerequisites](#prerequisites)
-5. [Database Setup](#database-setup)
-6. [Clone the Repository](#clone-the-repository)
-7. [Backend Setup](#backend-setup)
-8. [Frontend Setup](#frontend-setup)
-9. [Run CloudForge](#run-cloudforge)
-10. [Verify the Installation](#verify-the-installation)
-11. [Run Backend Tests](#run-backend-tests)
-12. [Database Migrations](#database-migrations)
-13. [Environment Variables](#environment-variables)
-14. [Useful Development Commands](#useful-development-commands)
-15. [Troubleshooting](#troubleshooting)
-16. [Development Roadmap](#development-roadmap)
-17. [Security Notes](#security-notes)
-18. [Contribution Guidelines](#contribution-guidelines)
+-   [Current Capabilities](#current-capabilities)
+-   [Architecture Overview](#architecture-overview)
+-   [GitHub Integration](#github-integration)
+-   [Docker Execution Integration](#docker-execution-integration)
+-   [Upcoming Vercel and Render
+    Deployment](#upcoming-vercel-and-render-deployment)
+-   [Technology Stack](#technology-stack)
+-   [Repository Structure](#repository-structure)
+-   [Documentation](#documentation)
+-   [Local Development Setup](#local-development-setup)
+-   [Environment Configuration](#environment-configuration)
+-   [Verification and Quality Checks](#verification-and-quality-checks)
+-   [Security Considerations](#security-considerations)
+-   [Development Workflow](#development-workflow)
+-   [Roadmap](#roadmap)
 
----
+------------------------------------------------------------------------
 
-## Project Overview
+## Current Capabilities
 
-CloudForge is designed around three primary interfaces:
+  -----------------------------------------------------------------------
+  Area                                Current implementation
+  ----------------------------------- -----------------------------------
+  Account authentication              Email/password and Google OAuth
 
-- **Web Dashboard:** A centralized interface for project setup, deployment configuration, infrastructure review, deployment history, logs and monitoring.
-- **CLI:** A terminal-based interface for developers who prefer command-line workflows.
-- **Cloud Runner:** A separate execution service responsible for carrying out approved deployment operations in a controlled environment.
+  Session management                  Backend-managed sessions using
+                                      HttpOnly cookies
 
-All interfaces will communicate with a shared Flask backend and deployment orchestration system.
+  CSRF protection                     CSRF token validation for
+                                      state-changing requests
 
-## Architecture & Technical Documentation
+  GitHub account integration          OAuth connection and
+                                      repository/branch access
 
-CloudForge maintains dedicated technical documentation for its architecture and implementation decisions.
+  Repository selection                List accessible repositories and
+                                      branches
 
-| Documentation | Description |
-|---|---|
-| [Database Schema & Architecture](docs/database/database-schema.md) | Database entities, ER diagram, relationships, constraints, indexes, authorization and data integrity decisions. |
+  Docker configuration                Node.js and Python runtime
+                                      configuration
 
-For database architecture and schema discussions, refer to the [Database Schema & Architecture](docs/database/database-schema.md) document.
+  Repository snapshot                 Backend retrieves and stores a
+                                      bounded source snapshot
 
-### Planned deployment workflow
+  Workflow orchestration              Backend dispatches a GitHub Actions
+                                      workflow
 
-1. Connect a GitHub repository or provide a local project through the supported workflow.
-2. Detect the application's language, framework, dependencies and runtime configuration.
-3. Generate or validate Docker configuration.
-4. Configure the AWS deployment target.
-5. Generate Terraform infrastructure configuration and review the proposed plan.
-6. Approve infrastructure changes.
-7. Build and publish the Docker image to Amazon ECR.
-8. Deploy the application to Amazon EC2.
-9. Perform health checks and verify deployment success.
-10. Inspect logs, resources, deployment history and application status.
+  Runner authentication               GitHub Actions OIDC token verified
+                                      by the backend
 
-CloudForge is an orchestration platform. It integrates established developer and cloud technologies rather than attempting to replace them.
+  Docker image build                  Image built locally on an ephemeral
+                                      GitHub Actions runner
 
----
+  Container execution                 Resource-limited container with
+                                      network disabled
 
-## Current Technology Stack
+  Output collection                   Container logs and files written to
+                                      the mounted output directory
 
-| Layer | Technology | Purpose |
-|---|---|---|
-| Frontend | React, TypeScript, Vite | Web application |
-| Styling | Tailwind CSS v4 | Responsive styling and design system |
-| UI Components | shadcn/ui, Base UI | Reusable interface components |
-| Icons | Lucide React | Icon system |
-| Routing | React Router | Application navigation |
-| Backend | Python, Flask | REST API and application services |
-| Configuration | python-dotenv | Environment configuration |
-| Validation | Pydantic | Typed data validation |
-| ORM | SQLAlchemy | Database interaction |
-| Migrations | Flask-Migrate, Alembic | Database schema migrations |
-| Database | PostgreSQL | Persistent application data |
-| PostgreSQL Driver | Psycopg | Python database connectivity |
-| Testing | Pytest | Backend testing |
+  GitHub publication                  Dockerfile and output published to
+                                      `cloudforge/docker-output`
 
-### Planned integrations
+  Execution monitoring                Frontend polls the backend for
+                                      status, stage, errors and
+                                      publication result
+  -----------------------------------------------------------------------
 
-The following technologies will be introduced as their corresponding features are implemented:
+The current Docker feature is an execution and artifact-publication
+workflow. It is not a public application hosting service and does not
+publish built images to Docker Hub or GHCR.
 
-- Docker Engine and Docker SDK
-- Terraform Community Edition
-- AWS SDK for Python (Boto3)
-- Amazon EC2
-- Amazon ECR
-- AWS IAM
-- Python Runner
-- Typer and Rich for CLI development
-- GitHub integration
+------------------------------------------------------------------------
 
-Dependencies are introduced progressively rather than requiring developers to install the entire deployment toolchain immediately.
+## Architecture Overview
 
----
+CloudForge separates the user interface, orchestration API, and
+execution environment.
+
+``` mermaid
+flowchart TB
+    U[User] --> FE[React + TypeScript Frontend]
+    FE --> API[Flask REST API]
+    API --> DB[(PostgreSQL)]
+    API --> GH[GitHub API]
+    API --> DISPATCH[GitHub Actions Workflow Dispatch]
+    DISPATCH --> RUNNER[Ephemeral GitHub Actions Runner]
+    RUNNER --> OIDC[GitHub OIDC Identity Token]
+    OIDC --> API
+    RUNNER --> DOCKER[Docker Build and Container Execution]
+    DOCKER --> ARTIFACTS[Dockerfile and Execution Output]
+    ARTIFACTS --> API
+    API --> PUBLISH[GitHub Git Database API]
+    PUBLISH --> USERREPO[User's GitHub Repository]
+    API --> FE
+```
+
+### Component responsibilities
+
+  -----------------------------------------------------------------------
+  Component                           Responsibility
+  ----------------------------------- -----------------------------------
+  React frontend                      User interface, configuration and
+                                      execution monitoring
+
+  Flask backend                       Authentication, validation,
+                                      persistence and orchestration
+
+  PostgreSQL                          User, session, execution and
+                                      publication records
+
+  GitHub OAuth/API                    Connect accounts and access
+                                      repositories and branches
+
+  GitHub Actions                      Provide the temporary execution
+                                      environment
+
+  GitHub OIDC                         Authenticate the authorised Actions
+                                      workflow to the backend
+
+  Docker                              Build and execute the selected
+                                      project in the runner
+
+  GitHub Git Database API             Publish generated files as a commit
+                                      on a dedicated branch
+  -----------------------------------------------------------------------
+
+### Execution lifecycle
+
+``` mermaid
+sequenceDiagram
+    actor User
+    participant FE as CloudForge Frontend
+    participant API as Flask Backend
+    participant DB as PostgreSQL
+    participant GH as GitHub
+    participant Runner as Actions Runner
+    participant Docker
+
+    User->>FE: Select repository, branch and runtime config
+    FE->>API: POST /docker/executions
+    API->>GH: Retrieve branch tree and file blobs
+    GH-->>API: Repository source snapshot
+    API->>DB: Save execution as queued
+    API->>GH: Dispatch workflow with execution ID
+    API-->>FE: Return execution ID
+
+    GH->>Runner: Start workflow
+    Runner->>API: Authenticate using GitHub OIDC
+    Runner->>API: GET internal execution snapshot
+    API->>DB: Read execution/config/snapshot
+    API-->>Runner: Snapshot and build configuration
+
+    Runner->>Docker: Generate Dockerfile and build image
+    Runner->>Docker: Create and run restricted container
+    Docker-->>Runner: Container state and logs
+    Runner->>API: POST completion payload and artifacts
+    API->>GH: Publish Dockerfile and output files
+    GH-->>API: Commit and branch details
+    API->>DB: Save publication and mark execution complete
+
+    loop While execution is active
+        FE->>API: GET /docker/executions/{id}
+        API-->>FE: Current status and stage
+    end
+    API-->>FE: Final status, errors or publication details
+```
+
+------------------------------------------------------------------------
+
+## GitHub Integration
+
+CloudForge supports connecting a GitHub account through GitHub OAuth.
+
+The integration is used to:
+
+1.  Connect a user's GitHub identity to their CloudForge account.
+2.  Retrieve repositories accessible to the connected GitHub account.
+3.  Retrieve branches for a selected repository.
+4.  Read repository trees and file blobs to create a source snapshot.
+5.  Publish generated Docker artifacts to a dedicated branch in the
+    user's repository.
+
+The current product direction is one connected GitHub account per
+CloudForge account.
+
+### Repository snapshot
+
+When a user starts a Docker execution, the backend retrieves the
+selected branch's files through the GitHub API and stores a snapshot
+with the execution record.
+
+The snapshot records the source commit SHA and preserves file content
+using Base64 encoding. This means the runner can execute the captured
+source state without needing the user's GitHub OAuth token.
+
+Current snapshot limits include:
+
+-   Maximum 100 repository files.
+-   Maximum 5 MB total snapshot size.
+-   Unsafe relative paths and unsupported symbolic links are rejected.
+
+### GitHub publication
+
+Generated output is published to:
+
+``` text
+cloudforge/docker-output
+```
+
+The backend creates Git blobs, a tree and a commit, then advances the
+dedicated branch without force-pushing.
+
+The publication contains:
+
+``` text
+Dockerfile
+docker-output/
+└── execution.log
+```
+
+Additional files written by the executed application to the output
+directory are also published under `docker-output/`.
+
+The user's selected source branch is not directly updated by this
+publication workflow.
+
+------------------------------------------------------------------------
+
+## Docker Execution Integration
+
+Docker execution is orchestrated by the Flask backend but performed on
+an ephemeral GitHub Actions runner.
+
+### Execution flow
+
+1.  User selects a GitHub repository and source branch.
+2.  User selects a supported runtime and supplies install, build and
+    start commands.
+3.  Backend validates the request and captures the repository snapshot.
+4.  Backend creates a persistent execution record with `queued` status.
+5.  Backend dispatches `.github/workflows/docker-execution.yml`.
+6.  GitHub Actions starts an Ubuntu runner.
+7.  Runner obtains a GitHub OIDC token and authenticates to the
+    CloudForge backend.
+8.  Runner retrieves the stored source snapshot and configuration.
+9.  Runner restores repository files and generates a Dockerfile.
+10. Runner builds a Docker image locally.
+11. Runner creates and runs a restricted container.
+12. Runner collects logs and files from the mounted output directory.
+13. Runner sends the Dockerfile and output artifacts to the backend.
+14. Backend publishes those files to `cloudforge/docker-output`.
+15. Backend stores publication metadata and marks the execution as
+    succeeded.
+16. Frontend polling displays progress and the final GitHub links.
+
+### Supported runtime configuration
+
+The current configuration supports:
+
+-   Node.js
+-   Python
+
+The user provides the runtime version, install command, optional build
+command, start command and application port.
+
+Example Node.js configuration:
+
+``` json
+{
+  "runtime": "node",
+  "version": "22",
+  "install_command": "npm install",
+  "build_command": "npm run build",
+  "start_command": "npm run start",
+  "port": 3000
+}
+```
+
+### Container restrictions
+
+The runner currently creates containers with:
+
+  Restriction     Setting
+  --------------- ------------------------------------------------
+  Network         Disabled (`--network none`)
+  Memory          1 GB
+  CPU             2 CPUs
+  Process count   256 PIDs
+  Output          Host directory mounted at `/cloudforge-output`
+
+The runner waits 10 seconds after starting the container, inspects its
+state, stops it if it is still running, and captures its logs. This is a
+bounded execution smoke test; it is not an HTTP health check or a
+production hosting mechanism.
+
+### Image registry behavior
+
+The Docker image is built locally on the GitHub Actions runner and used
+for container execution. The current implementation does **not** push
+the image to Docker Hub or GHCR.
+
+What gets published to the user's repository is the generated
+`Dockerfile` and the collected execution output.
+
+### Execution states
+
+  State         Meaning
+  ------------- ----------------------------------------------------------
+  `queued`      Execution record created and workflow awaiting execution
+  `running`     Runner is processing the execution
+  `succeeded`   Docker execution and GitHub publication completed
+  `failed`      Execution or publication failed
+  `expired`     Execution passed its expiry time
+
+### Execution stages
+
+-   Repository retrieval
+-   Dockerfile generation
+-   Image build
+-   Container execution
+-   Output collection
+-   GitHub publication
+
+The frontend polls the execution endpoint every 3 seconds while an
+execution is active. If a polling request fails, it retries after 5
+seconds. Polling stops when the execution reaches a terminal state.
+
+------------------------------------------------------------------------
+
+## Upcoming Vercel and Render Deployment
+
+The next major integration is direct application deployment from the
+CloudForge Deployment section.
+
+### Intended user experience
+
+The user selects a project and clicks **Deploy**. CloudForge will
+orchestrate deployment of the appropriate project components:
+
+  -----------------------------------------------------------------------
+  Project component       Target platform         Intended configuration
+  ----------------------- ----------------------- -----------------------
+  Frontend                Vercel                  Deploy the repository
+                                                  with the frontend
+                                                  directory as the
+                                                  project root
+
+  Backend                 Render                  Deploy the repository
+                                                  with the backend
+                                                  directory as the
+                                                  service root
+  -----------------------------------------------------------------------
+
+The intended approach is to connect the user's provider accounts, grant
+the required repository access, and configure each provider
+project/service to use the corresponding root directory.
+
+### Planned orchestration flow
+
+``` mermaid
+flowchart TD
+    A[User clicks Deploy] --> B[CloudForge validates project and provider connections]
+    B --> C[Identify frontend and backend directories]
+    C --> D[Create or configure Vercel project]
+    C --> E[Create or configure Render service]
+    D --> F[Set frontend root directory]
+    E --> G[Set backend root directory]
+    F --> H[Trigger Vercel deployment]
+    G --> I[Trigger Render deployment]
+    H --> J[Collect deployment status and URL]
+    I --> K[Collect deployment status and URL]
+    J --> L[Show deployment result in CloudForge]
+    K --> L
+```
+
+This is the planned workflow, not a claim that Vercel/Render deployment
+automation is already implemented.
+
+### Important implementation considerations
+
+Before building this integration, CloudForge will need to handle:
+
+-   OAuth/account connection and provider permissions.
+-   Repository access and provider project/service creation or
+    selection.
+-   Root directory configuration (`frontend` and `backend`).
+-   Build commands, output settings and runtime configuration.
+-   Environment variables and secrets without exposing them to the
+    browser or logs.
+-   Backend service start command and health-check configuration.
+-   Frontend API base URL and cross-origin configuration.
+-   Deployment status polling or provider webhooks.
+-   Deployment URLs, build logs and failure messages.
+-   Re-deployment behavior when the source repository changes.
+
+A frontend deployment may depend on the backend URL. The integration
+should therefore define how the backend service URL is obtained and
+supplied to the frontend build configuration. The final deployment
+orchestration should also account for the fact that frontend and backend
+deployments can finish at different times or fail independently.
+
+------------------------------------------------------------------------
+
+## Technology Stack
+
+### Frontend
+
+  Technology               Purpose
+  ------------------------ --------------------------------------
+  React                    UI library
+  TypeScript               Static typing
+  Vite                     Development server and build tooling
+  Tailwind CSS v4          Styling
+  shadcn/ui with Base UI   UI component system
+  Lucide React             Icons
+  React Router             Client-side routing
+  Axios                    HTTP requests
+  Prettier                 Code formatting
+  ESLint                   Linting
+
+### Backend
+
+  Technology                Purpose
+  ------------------------- -------------------------
+  Python                    Backend language
+  Flask                     REST API
+  SQLAlchemy                ORM and database access
+  PostgreSQL                Persistent database
+  Psycopg                   PostgreSQL driver
+  Flask-Migrate / Alembic   Database migrations
+  Pydantic                  Data validation
+  Authlib                   OAuth integration
+  PyJWT                     JWT/OIDC verification
+  Argon2                    Password hashing
+  Requests                  HTTP API communication
+  Gunicorn                  Production WSGI server
+
+### Execution and integrations
+
+  Technology                Purpose
+  ------------------------- --------------------------------------------
+  GitHub OAuth              User GitHub account connection
+  GitHub REST API           Repository, branch and workflow operations
+  GitHub Git Database API   File blob, tree and commit publication
+  GitHub Actions            Ephemeral execution runner
+  GitHub OIDC               Runner-to-backend identity
+  Docker                    Image build and container execution
+  Vercel                    Planned frontend deployment provider
+  Render                    Planned backend deployment provider
+
+------------------------------------------------------------------------
 
 ## Repository Structure
 
-The repository is organized into independent application components.
+The repository is organized into frontend, backend, runner, workflow and
+documentation areas.
 
-```text
+``` text
 CloudForge/
+├── .github/
+│   └── workflows/
+│       └── docker-execution.yml
 │
 ├── backend/
 │   ├── app/
+│   │   ├── models/
 │   │   ├── routes/
-│   │   │   ├── __init__.py
-│   │   │   └── health.py
+│   │   ├── services/
+│   │   ├── templates/
 │   │   ├── __init__.py
 │   │   ├── config.py
 │   │   └── extensions.py
-│   │
 │   ├── migrations/
 │   ├── tests/
-│   │   └── test_app.py
-│   │
-│   ├── .env.example
 │   ├── requirements.txt
 │   └── run.py
 │
@@ -135,646 +505,412 @@ CloudForge/
 │   ├── src/
 │   │   ├── components/
 │   │   ├── context/
+│   │   ├── hooks/
+│   │   ├── lib/
 │   │   ├── pages/
+│   │   ├── services/
+│   │   ├── types/
 │   │   ├── App.tsx
 │   │   ├── index.css
 │   │   └── main.tsx
-│   │
 │   ├── package.json
 │   └── vite.config.ts
 │
-├── cli/
-├── docs/
-├── infrastructure/
 ├── runner/
+│   └── docker_execution.py
+│
+├── docs/
+│   ├── authentication.md
+│   ├── database/
+│   │   └── database-schema.md
+│   ├── docker-integration.md
+│   └── github-integration.md
+│
+├── infrastructure/
+├── cli/
 ├── scripts/
 ├── tests/
-│
-├── .gitignore
-├── .editorconfig
+├── .env.example
 ├── docker-compose.yml
 └── README.md
 ```
 
-**Note:** Some directories are reserved for upcoming implementation stages. Their presence does not mean all corresponding features are currently available.
+Some directories are reserved for future work. Their presence does not
+mean all planned features are implemented.
 
----
+------------------------------------------------------------------------
 
-## Prerequisites
+## Documentation
 
-Install the following software before setting up the current development version.
+Detailed implementation notes are maintained separately so the README
+can remain an overview.
 
-| Software | Requirement | Purpose |
-|---|---|---|
-| Git | Recent version | Clone and manage the repository |
-| Python | 3.13.x recommended | Run the Flask backend |
-| Node.js | 22.12 or newer | Run and build the frontend |
-| npm | Included with Node.js | Install frontend dependencies |
-| PostgreSQL database | Hosted Neon database | Persistent backend storage |
-| Code editor | VS Code recommended | Development |
+  -------------------------------------------------------------------------------
+  Document                                    Description
+  ------------------------------------------- -----------------------------------
+  [Authentication                             Registration, login, OAuth,
+  Architecture](docs/authentication.md)       sessions, CSRF, password recovery
+                                              and frontend auth flow
 
-### Verify installations
+  [GitHub                                     GitHub account connection,
+  Integration](docs/github-integration.md)    repository access and GitHub API
+                                              design
 
-Open PowerShell and run:
+  [Docker                                     Docker execution lifecycle, runner,
+  Integration](docs/docker-integration.md)    security restrictions and artifact
+                                              publication
 
-```powershell
-git --version
-python --version
-node --version
-npm --version
-```
+  [Database                                   Database entities, relationships,
+  Schema](docs/database/database-schema.md)   constraints and indexes
+  -------------------------------------------------------------------------------
 
-Make sure all commands return installed versions.
+------------------------------------------------------------------------
 
-### Important: No local Docker installation required
+## Local Development Setup
 
-The current development setup uses a hosted PostgreSQL database through Neon.
+### Prerequisites
 
-You do not need to install:
+-   Git
+-   Python 3.13.x (recommended for the current backend environment)
+-   Node.js 22.12 or newer
+-   npm
+-   PostgreSQL database
 
-- Docker Desktop
-- Local PostgreSQL Server
-- pgAdmin
-- Terraform
-- AWS CLI
+Docker Desktop is not required to run the CloudForge web frontend and
+Flask backend locally. Docker execution is performed by the GitHub
+Actions runner.
 
-These tools will become relevant when their corresponding CloudForge features are implemented. Docker and Terraform execution will ultimately belong to CloudForge's controlled Runner environment, not to the developer's browser.
+### 1. Clone the repository
 
----
-
-## Database Setup
-
-CloudForge currently uses PostgreSQL hosted through [Neon](https://neon.com/).
-
-A developer needs access to a PostgreSQL database because the backend uses SQLAlchemy and Flask-Migrate.
-
-### Step 1: Create a Neon account
-
-1. Visit [https://neon.com/](https://neon.com/).
-2. Create an account or sign in.
-3. Create a PostgreSQL project.
-4. Choose a project name and database region.
-5. Open the project's connection details.
-
-### Step 2: Obtain the connection string
-
-Copy the PostgreSQL connection string provided by Neon.
-
-It should follow this general structure:
-
-```text
-postgresql://USERNAME:PASSWORD@HOST/DATABASE?sslmode=require
-```
-
-CloudForge uses the Psycopg SQLAlchemy driver, so the connection string in the backend environment must use this form:
-
-```text
-postgresql+psycopg://USERNAME:PASSWORD@HOST/DATABASE?sslmode=require
-```
-
-Replace the placeholders with your actual Neon connection details.
-
-**Important:** Never publish your database password or connection string in GitHub, screenshots, issues or public documentation.
-
----
-
-## Clone the Repository
-
-Open PowerShell and navigate to the directory where you want to keep the project.
-
-```powershell
+``` powershell
 git clone https://github.com/Ankit-K-Singh-0527/CloudForge.git
-```
-
-Enter the repository:
-
-```powershell
 cd CloudForge
-```
-
-Switch to the development branch:
-
-```powershell
 git switch develop
 ```
 
-The `develop` branch contains the integrated development work.
+### 2. Configure the backend
 
----
-
-## Backend Setup
-
-The backend is built with Python and Flask.
-
-### Step 1: Navigate to the backend directory
-
-```powershell
+``` powershell
 cd backend
-```
-
-### Step 2: Create a virtual environment
-
-```powershell
 python -m venv .venv
-```
-
-A virtual environment isolates CloudForge's Python dependencies from other Python projects on your machine.
-
-### Step 3: Activate the virtual environment
-
-For Windows PowerShell:
-
-```powershell
 .\.venv\Scripts\Activate.ps1
-```
-
-After activation, your terminal should show:
-
-```text
-(.venv)
-```
-
-If PowerShell blocks script execution, you can activate the environment using Command Prompt instead:
-
-```cmd
-.venv\Scripts\activate.bat
-```
-
-### Step 4: Install Python dependencies
-
-Upgrade pip:
-
-```powershell
 python -m pip install --upgrade pip
-```
-
-Install the backend dependencies:
-
-```powershell
 python -m pip install -r requirements.txt
 ```
 
-This installs the packages listed in `requirements.txt`, including Flask, SQLAlchemy, Flask-Migrate, Psycopg, Pydantic, python-dotenv and Pytest.
+Create a local `.env` file in `backend/` using the environment template
+available for the backend, then configure the required database and
+application settings.
 
-### Step 5: Configure environment variables
+At minimum, the backend requires:
 
-Create your local environment file:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-Open the `.env` file in your editor:
-
-```powershell
-code .env
-```
-
-Configure the required values:
-
-```env
+``` env
 SECRET_KEY=replace-with-a-secure-random-secret
 DATABASE_URL=postgresql+psycopg://USERNAME:PASSWORD@HOST/DATABASE?sslmode=require
 ```
 
-Generate a secure secret key using Python:
+Additional settings are required for the integrations you want to use,
+including Google OAuth, email delivery, GitHub OAuth and GitHub Actions
+runner dispatch/OIDC configuration.
 
-```powershell
-python -c "import secrets; print(secrets.token_hex(32))"
-```
+Start the backend from the `backend` directory:
 
-Copy the generated value into `SECRET_KEY`.
-
-Replace the database URL with your actual Neon connection string.
-
-**Do not commit `.env` to Git.** It contains private credentials.
-
-### Step 6: Start the backend
-
-Make sure your virtual environment is active and your current directory is:
-
-```text
-CloudForge/backend
-```
-
-Run:
-
-```powershell
+``` powershell
 python run.py
 ```
 
-The Flask backend should start at:
+The development server is configured to listen at:
 
-```text
-http://127.0.0.1:5000
+``` text
+http://localhost:5000
 ```
 
----
+### 3. Configure the frontend
 
-## Frontend Setup
+Open a second terminal from the repository root:
 
-The frontend uses React, TypeScript, Vite and Tailwind CSS.
-
-Open a second PowerShell terminal.
-
-### Step 1: Navigate to the frontend directory
-
-From the repository root:
-
-```powershell
+``` powershell
 cd frontend
-```
-
-### Step 2: Install frontend dependencies
-
-```powershell
 npm ci
 ```
 
-This installs the exact dependency versions recorded in `package-lock.json`, providing a more reproducible setup than installing packages individually.
+Create a local frontend environment file named `.env` and set the
+backend API base URL:
 
-### Step 3: Start the development server
+``` env
+VITE_API_BASE_URL=http://localhost:5000/api/v1
+```
 
-```powershell
+Start the frontend:
+
+``` powershell
 npm run dev
 ```
 
-Vite will display a local development URL, normally:
+Vite normally serves the frontend at:
 
-```text
+``` text
 http://localhost:5173
 ```
 
-Open the displayed URL in your browser.
+### 4. Run both applications
 
----
+Keep the backend and frontend terminals running. Open the frontend URL
+in a browser.
 
-## Run CloudForge
+The frontend uses a shared Axios instance configured with
+`withCredentials: true`, so the backend must allow the local frontend
+origin and credentialed requests.
 
-You should now have two running development servers.
+------------------------------------------------------------------------
 
-| Component | Command | Default URL |
-|---|---|---|
-| Flask backend | `python run.py` | http://127.0.0.1:5000 |
-| React frontend | `npm run dev` | http://localhost:5173 |
+## Environment Configuration
 
-Keep both terminals running while developing.
+Never commit real credentials, OAuth secrets, API tokens, database
+passwords or provider access tokens.
 
-The frontend and backend are started independently. The frontend currently provides the dashboard shell and interface foundation; full authentication and deployment workflows will be integrated in subsequent development stages.
+### Backend settings
 
-To stop either development server, press:
+The backend configuration includes settings for:
 
-```text
-Ctrl + C
-```
+  ----------------------------------------------------------------------------
+  Setting                                  Purpose
+  ---------------------------------------- -----------------------------------
+  `SECRET_KEY`                             Flask secret
 
----
+  `DATABASE_URL`                           PostgreSQL connection
 
-## Verify the Installation
+  `FRONTEND_URL`                           Frontend base URL used by relevant
+                                           flows
 
-CloudForge provides health endpoints to verify that the backend is running and that the database is reachable.
+  `FRONTEND_ORIGINS`                       Allowed browser origins for
+                                           credentialed CORS
 
-### 1. Check backend health
+  `GOOGLE_CLIENT_ID` /                     Google OAuth
+  `GOOGLE_CLIENT_SECRET`                   
 
-Open a browser or use PowerShell:
+  `GOOGLE_REDIRECT_URI`                    Google OAuth callback
 
-```powershell
-Invoke-RestMethod http://127.0.0.1:5000/api/v1/health
-```
+  `GITHUB_CLIENT_ID` /                     GitHub OAuth
+  `GITHUB_CLIENT_SECRET`                   
 
-Expected response:
+  `GITHUB_REDIRECT_URI`                    GitHub OAuth callback
 
-```json
-{
-  "status": "healthy",
-  "service": "CloudForge API",
-  "message": "Backend is running successfully"
-}
-```
+  `GITHUB_TOKEN_ENCRYPTION_KEY`            Encryption key for stored GitHub
+                                           OAuth tokens
 
-### 2. Check database connectivity
+  `RESEND_API_KEY`                         Email delivery
 
-Run:
+  `MAIL_FROM`                              Sender address
 
-```powershell
-Invoke-RestMethod http://127.0.0.1:5000/api/v1/health/ready
-```
+  `CLOUDFORGE_RUNNER_DISPATCH_TOKEN`       Backend token used to dispatch
+                                           GitHub Actions
 
-Expected response:
+  `CLOUDFORGE_RUNNER_REPOSITORY`           Repository containing the runner
+                                           workflow
 
-```json
-{
-  "status": "ready",
-  "database": "connected",
-  "service": "CloudForge API"
-}
-```
+  `CLOUDFORGE_RUNNER_WORKFLOW`             Workflow filename
 
-### 3. Verify the frontend
+  `CLOUDFORGE_RUNNER_REF`                  Workflow dispatch ref
 
-Open:
+  `CLOUDFORGE_RUNNER_OIDC_AUDIENCE`        Expected OIDC audience
 
-```text
-http://localhost:5173
-```
+  `CLOUDFORGE_RUNNER_ALLOWED_REPOSITORY`   Allowed runner repository
 
-You should see the CloudForge dashboard interface.
+  `CLOUDFORGE_RUNNER_ALLOWED_REF`          Allowed runner Git ref
+  ----------------------------------------------------------------------------
 
-The responsive sidebar, navigation, header and theme switching are part of the current frontend foundation.
+### Frontend setting
 
----
+  Variable              Purpose
+  --------------------- ----------------------------
+  `VITE_API_BASE_URL`   Base URL for the Flask API
 
-## Run Backend Tests
+### GitHub Actions variable
 
-CloudForge uses Pytest for backend testing.
+The runner workflow reads `CLOUDFORGE_API_URL` from GitHub Actions
+repository variables. It must point to the deployed CloudForge API base
+URL.
 
-Open a PowerShell terminal and navigate to the backend directory:
+Provider secrets should be stored in the relevant provider/backend
+secret configuration, not in source files.
 
-```powershell
-cd CloudForge/backend
-```
+------------------------------------------------------------------------
 
-Activate the virtual environment:
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
-
-Run the test suite:
-
-```powershell
-python -m pytest -v
-```
-
-The current backend foundation includes tests for:
-
-- Development configuration
-- Testing configuration
-- Production secret validation
-- Invalid configuration handling
-- Backend health endpoint
-- Database readiness endpoint
-
-All tests should pass before you begin making changes.
-
----
-
-## Database Migrations
-
-CloudForge uses Flask-Migrate and Alembic to manage database schema changes.
-
-The migration repository is initialized.
-
-When application models are introduced, migrations can be generated and applied from the backend directory.
-
-Generate a migration:
-
-```powershell
-flask --app run.py db migrate -m "describe schema changes"
-```
-
-Apply migrations:
-
-```powershell
-flask --app run.py db upgrade
-```
-
-Check whether models contain ungenerated schema changes:
-
-```powershell
-flask --app run.py db check
-```
-
-**Note:** The initial backend foundation does not yet contain the complete user, workspace, membership and project schema. The first application schema migration will be created as those models are implemented.
-
-Never manually modify a production database schema without creating and reviewing the corresponding migration.
-
----
-
-## Environment Variables
-
-CloudForge keeps environment-specific configuration outside the source code.
-
-| Variable | Description |
-|---|---|
-| `SECRET_KEY` | Flask application secret |
-| `DATABASE_URL` | PostgreSQL connection string |
-
-### Environment file locations
-
-```text
-CloudForge/
-└── backend/
-    ├── .env.example
-    ├── .env
-    └── run.py
-```
-
-`.env.example` is the shareable configuration template.
-
-`.env` contains the developer's actual local credentials and must remain private.
-
----
-
-## Useful Development Commands
-
-### Backend
-
-Run from `CloudForge/backend`.
-
-| Command | Purpose |
-|---|---|
-| `python run.py` | Start Flask development server |
-| `python -m pytest -v` | Run backend tests |
-| `python -m pip list` | Display installed Python packages |
-| `python -m pip freeze` | Display installed package versions |
-| `flask --app run.py db check` | Check for ungenerated migrations |
-| `flask --app run.py db migrate -m "message"` | Generate migration |
-| `flask --app run.py db upgrade` | Apply migrations |
+## Verification and Quality Checks
 
 ### Frontend
 
-Run from `CloudForge/frontend`.
+Run these commands from `frontend/`:
 
-| Command | Purpose |
-|---|---|
-| `npm ci` | Install locked dependencies |
-| `npm run dev` | Start development server |
-| `npm run build` | Type-check and create production build |
-| `npm run lint` | Run ESLint |
-| `npm run type-check` | Run TypeScript checks |
-| `npm run format` | Format source files |
-| `npm run format:check` | Check formatting without modifying files |
-| `npm run preview` | Preview the production build |
-
----
-
-## Troubleshooting
-
-### 1. Python is not recognized
-
-Verify that Python is installed:
-
-```powershell
-python --version
+``` powershell
+npm run lint
+npm run type-check
+npm run build
+npm run format:check
 ```
 
-If the command is unavailable, install Python and ensure it is added to the system PATH.
+### Backend
 
-### 2. Virtual environment activation fails
+Run these commands from `backend/` with the virtual environment
+activated:
 
-Run:
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
-
-If PowerShell blocks activation, use Command Prompt:
-
-```cmd
-.venv\Scripts\activate.bat
-```
-
-### 3. ModuleNotFoundError
-
-Make sure the virtual environment is activated and install dependencies:
-
-```powershell
-python -m pip install -r requirements.txt
-```
-
-For backend tests, run the command from `CloudForge/backend`:
-
-```powershell
+``` powershell
 python -m pytest -v
 ```
 
-### 4. Database connection fails
+### Health endpoints
 
-Check the following:
+The backend exposes health checks:
 
-- Neon database is available.
-- The connection string is correct.
-- The URL uses `postgresql+psycopg://`.
-- The connection string includes the required SSL configuration.
-- Your `.env` file is located inside the backend directory.
-- Your database credentials have not expired or changed.
-
-Restart the Flask server after changing `.env`.
-
-### 5. Frontend dependencies fail to install
-
-Verify Node.js and npm:
-
-```powershell
-node --version
-npm --version
+``` powershell
+Invoke-RestMethod http://localhost:5000/api/v1/health
+Invoke-RestMethod http://localhost:5000/api/v1/health/ready
 ```
 
-Then run:
+The readiness endpoint checks database connectivity.
 
-```powershell
-npm ci
-```
+------------------------------------------------------------------------
 
-### 6. Port already in use
+## Security Considerations
 
-If port `5000` or `5173` is already occupied, stop the other process using it or configure an available development port.
+CloudForge handles user accounts, GitHub credentials, source code and
+execution output. Security must be considered across all these
+boundaries.
 
-### 7. Database migration reports no changes
+### Authentication and API security
 
-This can be expected before application models are created. A migration is generated only when there are schema changes to apply.
+-   Passwords are hashed with Argon2id.
+-   Session tokens are stored as hashes in the database.
+-   Authentication uses backend-managed sessions and HttpOnly cookies.
+-   State-changing authenticated requests use CSRF validation.
+-   Credentialed CORS is restricted to configured frontend origins.
+-   Backend routes must enforce authorization; frontend route guards are
+    not a security boundary.
 
----
+### GitHub integration security
 
-## Development Roadmap
+-   GitHub OAuth credentials and access tokens must not be exposed to
+    the frontend.
+-   Stored GitHub access tokens are encrypted by the backend.
+-   Runner dispatch credentials are backend secrets.
+-   GitHub Actions runner identity is verified using OIDC claims.
+-   Repository paths and published artifact paths are validated.
 
-CloudForge is being developed in progressive stages.
+### Docker execution security
 
-| Stage | Focus | Status |
-|---|---|---|
-| Day 1 | Repository, frontend and backend foundations | Completed |
-| Day 2 | Authentication, authorization and database models | Next |
-| Day 3 | Project management and GitHub integration | Planned |
-| Day 4 | Project detection and configuration | Planned |
-| Day 5 | Dockerfile generation and image builds | Planned |
-| Day 6 | AWS credentials and Amazon ECR | Planned |
-| Day 7 | Terraform generation and plan approval | Planned |
-| Day 8 | AWS provisioning and EC2 bootstrap | Planned |
-| Day 9 | Runner job system and execution safety | Planned |
-| Day 10 | End-to-end application deployment | Planned |
-| Day 11 | Health checks, logs and deployment history | Planned |
-| Day 12 | Rollback and resource lifecycle | Planned |
-| Day 13 | CLI and configuration management | Planned |
-| Day 14 | Monitoring and infrastructure visualization | Planned |
-| Day 15 | Security, automated testing and CI | Planned |
-| Day 16 | Documentation, final integration and demonstration | Planned |
+-   Repository snapshot and output sizes are bounded.
+-   Unsafe paths and symbolic links are rejected by the runner.
+-   Container network access is disabled.
+-   Container memory, CPU and process counts are limited.
+-   The workflow and individual operations have execution time limits.
+-   Temporary runner workspaces and containers are cleaned up after
+    execution.
 
-The roadmap describes intended implementation work, not a claim that those capabilities are already available.
+These controls are defense-in-depth, not a guarantee that arbitrary
+untrusted code is harmless. Docker containers share the host kernel; the
+current runner should not be described as a fully hardened hostile-code
+sandbox.
 
----
+### Secret handling
 
-## Security Notes
+-   Do not commit `.env` files.
+-   Do not print access tokens or secrets in logs.
+-   Do not expose provider credentials in frontend code.
+-   Use least-privilege provider permissions.
+-   Keep deployment secrets in backend/provider secret stores.
 
-Security is a core engineering requirement for CloudForge.
+------------------------------------------------------------------------
 
-- Never commit `.env` files or credentials.
-- Never expose database connection strings or secret keys.
-- Use least-privilege access for cloud integrations.
-- Validate all API input.
-- Protect project and workspace data with backend authorization.
-- Redact sensitive values from logs.
-- Require explicit approval for destructive infrastructure operations.
-- Execute deployment jobs through predefined, validated Runner handlers rather than arbitrary shell commands.
+## Development Workflow
 
----
+CloudForge uses feature branches and integrates completed work into
+`develop`.
 
-## Contribution Guidelines
+Update the development branch:
 
-CloudForge follows a feature-branch development workflow.
-
-Start by updating your local development branch:
-
-```powershell
+``` powershell
 git switch develop
 git pull origin develop
 ```
 
 Create a feature branch:
 
-```powershell
+``` powershell
 git switch -c feature/your-feature-name
 ```
 
-After implementation, run relevant tests and quality checks.
+After implementation, run relevant checks, then commit and push:
 
-Stage and commit your changes:
-
-```powershell
+``` powershell
 git add .
-git commit -m "feat: describe your changes"
-```
-
-Push the feature branch:
-
-```powershell
+git commit -m "feat: describe your change"
 git push -u origin feature/your-feature-name
 ```
 
-After verification, merge the feature into `develop` and push the updated development branch.
+After review and verification, merge the feature branch into `develop`
+and push the updated branch.
 
-Keep changes focused, tested and documented. Do not commit secrets, generated environment files, database credentials or temporary build artifacts.
+Avoid committing secrets, local environment files, virtual environments,
+generated build output or unrelated changes.
 
----
+------------------------------------------------------------------------
+
+## Roadmap
+
+  -----------------------------------------------------------------------
+  Area                                Status
+  ----------------------------------- -----------------------------------
+  Frontend foundation and dashboard   Implemented
+
+  Backend foundation and API          Implemented
+
+  Authentication and session          Implemented
+  management                          
+
+  Google OAuth authentication         Implemented
+
+  GitHub account integration          Implemented
+
+  GitHub repository and branch access Implemented
+
+  Docker configuration and execution  Implemented
+
+  GitHub Actions runner and OIDC      Implemented
+  authentication                      
+
+  Docker output publication to GitHub Implemented
+
+  Frontend execution monitoring       Implemented
+
+  Vercel frontend deployment          Planned / remaining
+  integration                         
+
+  Render backend deployment           Planned / remaining
+  integration                         
+
+  Unified deployment status, logs and Planned
+  URLs                                
+
+  CLI workflows                       Future scope
+
+  Broader infrastructure provisioning Future scope
+  and lifecycle management            
+  -----------------------------------------------------------------------
+
+------------------------------------------------------------------------
 
 ## Project Vision
 
-CloudForge aims to make application deployment more accessible, predictable and manageable.
+CloudForge aims to reduce the manual work involved in taking an
+application from source code to a running deployment.
 
-The long-term goal is to provide a unified developer experience in which developers can focus on writing software while CloudForge coordinates the infrastructure and deployment workflow behind it.
+The platform is being built around a unified workflow:
 
-**Build. Provision. Deploy. Manage.**
+**Connect source → Configure → Build → Deploy → Monitor**
 
----
+The goal is to let developers work with familiar tools and providers
+while CloudForge coordinates the steps and presents the workflow through
+one interface.
 
-**CloudForge — Infrastructure, orchestrated.**
+**CloudForge --- Infrastructure, orchestrated.**
