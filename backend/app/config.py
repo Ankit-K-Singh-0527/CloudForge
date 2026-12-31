@@ -108,8 +108,12 @@ class ProductionConfig(BaseConfig):
     # Production must never use the development fallback.
     SECRET_KEY = os.getenv("SECRET_KEY")
     DEBUG = False
+
     AUTH_COOKIE_SECURE = True
+    AUTH_COOKIE_SAMESITE = "None"
+
     SESSION_COOKIE_SECURE = True
+    SESSION_COOKIE_SAMESITE = "None"
 
     FRONTEND_ORIGINS = [
         origin.strip()
