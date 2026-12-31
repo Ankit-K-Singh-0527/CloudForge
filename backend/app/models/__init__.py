@@ -10,6 +10,8 @@ from app.models.password_reset_token import PasswordResetToken
 from app.models.github_connection import GitHubConnection
 from app.models.github_publication import GitHubPublication
 from app.models.docker_execution import DockerExecution
+from app.models.render_connection import RenderConnection
+from app.models.render_deployment import RenderDeployment
 
 __all__ = [
     "User",
@@ -24,4 +26,6 @@ __all__ = [
     "GitHubConnection",
     "GitHubPublication",
     "DockerExecution",
+    "RenderConnection",
+    "RenderDeployment",
 ]

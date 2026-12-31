@@ -81,6 +81,11 @@ class BaseConfig:
         "refs/heads/develop",
     )
 
+    # Render
+    RENDER_TOKEN_ENCRYPTION_KEY = os.getenv(
+        "RENDER_TOKEN_ENCRYPTION_KEY"
+    )
+
     # CloudForge browser authentication cookie.
     AUTH_COOKIE_NAME = "cloudforge_session"
     AUTH_COOKIE_HTTPONLY = True

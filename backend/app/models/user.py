@@ -85,6 +85,12 @@ class User(db.Model):
         uselist=False,
     )
 
+    render_connection: Mapped["RenderConnection | None"] = relationship(
+        "RenderConnection",
+        back_populates="user",
+        uselist=False,
+    )
+
     # Project and audit relationships
     created_projects: Mapped[list["Project"]] = relationship(
         "Project",
