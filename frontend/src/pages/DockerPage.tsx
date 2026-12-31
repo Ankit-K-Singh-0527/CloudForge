@@ -29,6 +29,7 @@ import {
   type DockerBuildConfig,
   type DockerRepository,
   type CreateDockerExecutionResponse,
+  type DockerExecution,
 } from '@/services/dockerService'
 
 import { useAuth } from '@/context/useAuth'
@@ -143,8 +144,11 @@ export default function DockerPage() {
 
 const [isCreatingExecution, setIsCreatingExecution] = useState(false)
 
-const [createdExecution, setCreatedExecution] =
-  useState<CreateDockerExecutionResponse['execution'] | null>(null)
+const [executionId, setExecutionId] = useState<string | null>(null)
+
+const [execution, setExecution] = useState<DockerExecution | null>(null)
+
+const [pollingError, setPollingError] = useState<string | null>(null)
 
   // Docker build configuration
   const [buildConfig, setBuildConfig] =
