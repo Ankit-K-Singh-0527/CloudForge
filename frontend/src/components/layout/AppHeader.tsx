@@ -17,6 +17,7 @@ const pageTitles: Record<string, string> = {
   '/dashboard': 'Overview',
   '/projects': 'Projects',
   '/deployments': 'Deployments',
+  '/docker': 'Docker',
   '/settings': 'Settings',
   '/profile': 'Profile',
 }
