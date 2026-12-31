@@ -6,6 +6,7 @@ import {
   Settings,
   Workflow,
   Cloud,
+  Container,
 } from 'lucide-react'
 import { NavLink } from 'react-router'
 
@@ -24,6 +25,11 @@ const navigationItems = [
     label: 'Deployments',
     path: '/deployments',
     icon: Rocket,
+  },
+  {
+    label: 'Docker',
+    path: '/docker',
+    icon: Container,
   },
   {
     label: 'Settings',

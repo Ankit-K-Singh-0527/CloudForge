@@ -15,6 +15,7 @@ import GuestGuard from '@/components/auth/GuestGuard'
 import ProfilePage from '@/pages/ProfilePage'
 import ForgotPasswordPage from '@/pages/public/ForgotPasswordPage'
 import ResetPasswordPage from '@/pages/public/ResetPasswordPage'
+import DockerPage from '@/pages/DockerPage'
 
 function PlatformLayout() {
   return (
@@ -75,6 +76,7 @@ function App() {
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/projects" element={<ProjectsPage />} />
         <Route path="/deployments" element={<DeploymentsPage />} />
+        <Route path="/docker" element={<DockerPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/profile" element={<ProfilePage />} />
       </Route>
