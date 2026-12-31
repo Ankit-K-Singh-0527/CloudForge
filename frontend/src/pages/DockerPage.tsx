@@ -28,7 +28,7 @@ import {
   type DockerBranch,
   type DockerBuildConfig,
   type DockerRepository,
-  type CreateDockerExecutionResponse,
+  type DockerExecution,
 } from '@/services/dockerService'
 
 import { useAuth } from '@/context/useAuth'
@@ -54,6 +54,15 @@ const PYTHON_DEFAULTS: DockerBuildConfig = {
   build_command: '',
   start_command: 'python app.py',
   port: 8000,
+}
+
+const EXECUTION_STAGES: Record<string, string> = {
+  repository_retrieval: 'Retrieving repository',
+  dockerfile_generation: 'Generating Dockerfile',
+  image_build: 'Building Docker image',
+  container_execution: 'Executing container',
+  output_collection: 'Collecting execution output',
+  github_publication: 'Publishing output to GitHub',
 }
 
 const inputClassName =
@@ -143,8 +152,11 @@ export default function DockerPage() {
 
 const [isCreatingExecution, setIsCreatingExecution] = useState(false)
 
-const [createdExecution, setCreatedExecution] =
-  useState<CreateDockerExecutionResponse['execution'] | null>(null)
+const [executionId, setExecutionId] = useState<string | null>(null)
+
+const [execution, setExecution] = useState<DockerExecution | null>(null)
+
+const [pollingError, setPollingError] = useState<string | null>(null)
 
   // Docker build configuration
   const [buildConfig, setBuildConfig] =
@@ -289,6 +301,57 @@ const [createdExecution, setCreatedExecution] =
     }
   }, [selectedRepository, repositories])
 
+
+  // Poll the backend for the latest execution status.
+  useEffect(() => {
+    if (!executionId) return
+
+    let active = true
+    let timeoutId: ReturnType<typeof setTimeout> | undefined
+
+    const pollExecution = async () => {
+      try {
+        const response = await dockerService.getExecution(executionId)
+
+        if (!active) return
+
+        const latestExecution = response.execution
+
+        setExecution(latestExecution)
+        setPollingError(null)
+
+        const isFinished =
+          latestExecution.status === 'succeeded' ||
+          latestExecution.status === 'failed' ||
+          latestExecution.status === 'expired'
+
+        if (isFinished) return
+
+        timeoutId = setTimeout(() => {
+          void pollExecution()
+        }, 3000)
+      } catch (error) {
+        if (!active) return
+
+        setPollingError(getErrorMessage(error))
+
+        timeoutId = setTimeout(() => {
+          void pollExecution()
+        }, 5000)
+      }
+    }
+
+    void pollExecution()
+
+    return () => {
+      active = false
+
+      if (timeoutId) {
+        clearTimeout(timeoutId)
+      }
+    }
+  }, [executionId])
+
   const handleRepositoryChange = (repositoryFullName: string) => {
     setBranches([])
     setSelectedBranch('')
@@ -318,9 +381,13 @@ const [createdExecution, setCreatedExecution] =
     }))
   }
 
-  const handleCreateExecution = async () => {
+    const handleCreateExecution = async () => {
     setFeedback(null)
-    setCreatedExecution(null)
+
+    // Clear any previous execution before starting a new one.
+    setExecutionId(null)
+    setExecution(null)
+    setPollingError(null)
 
     if (!connection?.connected) {
       setFeedback({
@@ -328,7 +395,7 @@ const [createdExecution, setCreatedExecution] =
         message: 'Connect your GitHub account before starting an execution.',
       })
       return
-   }
+    }
 
     if (!selectedRepository || !selectedBranch) {
       setFeedback({
@@ -373,11 +440,14 @@ const [createdExecution, setCreatedExecution] =
         csrfToken,
       )
 
-      setCreatedExecution(response.execution)
+      // Store the ID so the polling effect can retrieve its status.
+      setExecutionId(response.execution.id)
 
       setFeedback({
         type: 'success',
-        message: response.message || 'Docker execution request created successfully.',
+        message:
+          response.message ||
+          'Docker execution request created successfully.',
       })
     } catch (error) {
       setFeedback({
@@ -982,55 +1052,169 @@ const [createdExecution, setCreatedExecution] =
             </button>
           </div>
 
-          {createdExecution && ( <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4">
-            <div className="flex items-start gap-3">
-              <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-500" />
+                    {executionId && (
+            <div className="mt-4 rounded-xl border border-border bg-background p-4">
+              <div className="flex items-start gap-3">
+                {execution?.status === 'succeeded' ? (
+                  <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-500" />
+                ) : execution?.status === 'failed' ||
+                  execution?.status === 'expired' ? (
+                  <AlertCircle className="mt-0.5 size-5 shrink-0 text-destructive" />
+                ) : (
+                  <LoaderCircle className="mt-0.5 size-5 shrink-0 animate-spin text-primary" />
+                )}
 
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-emerald-600">
-                  Docker execution created
-                </p>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold">
+                    Docker execution
+                  </p>
 
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Your request has been accepted. The execution workflow
-                  will process your selected repository.
-                </p>
-
-                <div className="mt-3 space-y-1 text-xs">
-                  <p>
-                    <span className="font-medium">Execution ID: </span>
-                    <code className="break-all">
-                    {createdExecution.id}
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Execution ID:
+                    <code className="ml-1 break-all">
+                      {executionId}
                     </code>
                   </p>
 
-                  <p>
-                    <span className="font-medium">Status: </span>
-                    {createdExecution.status}
-                  </p>
+                  {!execution ? (
+                    <p className="mt-3 text-sm text-muted-foreground">
+                      Waiting for execution details...
+                    </p>
+                  ) : (
+                    <>
+                      <div className="mt-3 space-y-2 text-xs">
+                        <p>
+                          <span className="font-medium">Status: </span>
+                          <span className="capitalize">
+                            {execution.status}
+                          </span>
+                        </p>
 
-                  <p>
-                    <span className="font-medium">Repository: </span>
-                    {createdExecution.repository}
-                  </p>
+                        <p>
+                          <span className="font-medium">Repository: </span>
+                          {execution.repository}
+                        </p>
 
-                  <p>
-                    <span className="font-medium">Branch: </span>
-                    {createdExecution.branch}
-                  </p>
+                        <p>
+                          <span className="font-medium">Branch: </span>
+                          {execution.branch}
+                        </p>
+
+                        <p>
+                          <span className="font-medium">Current stage: </span>
+                          {execution.current_stage
+                            ? EXECUTION_STAGES[execution.current_stage] ??
+                              execution.current_stage
+                            : execution.status === 'queued'
+                              ? 'Waiting for runner'
+                              : 'Not available'}
+                        </p>
+                      </div>
+
+                      {execution.status === 'succeeded' &&
+                        execution.result && (
+                          <div className="mt-4 space-y-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
+                            <p className="text-sm font-semibold text-emerald-600">
+                              Docker execution completed successfully
+                            </p>
+
+                            <p className="text-xs text-muted-foreground">
+                              {execution.result.message}
+                            </p>
+
+                            <div className="space-y-2 text-xs">
+                              <p>
+                                <span className="font-medium">
+                                  Published repository:{' '}
+                                </span>
+                                {execution.result.repository.full_name}
+                              </p>
+
+                              <p>
+                                <span className="font-medium">
+                                  Publication branch:{' '}
+                                </span>
+                                {execution.result.publication.branch}
+                              </p>
+
+                              <p>
+                                <span className="font-medium">
+                                  Files published:{' '}
+                                </span>
+                                {execution.result.publication.files_published}
+                              </p>
+
+                              <p>
+                                <span className="font-medium">
+                                  Commit SHA:{' '}
+                                </span>
+                                <code className="break-all">
+                                  {execution.result.publication.commit.sha}
+                                </code>
+                              </p>
+
+                              <div className="flex flex-wrap gap-4 pt-1">
+                                <a
+                                  href={execution.result.publication.branch_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="font-medium text-primary underline underline-offset-4"
+                                >
+                                  View published branch
+                                </a>
+
+                                {execution.result.publication.commit.url && (
+                                  <a
+                                    href={execution.result.publication.commit.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="font-medium text-primary underline underline-offset-4"
+                                  >
+                                    View commit
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                      {(execution.status === 'failed' ||
+                        execution.status === 'expired') && (
+                        <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+                          <p className="text-sm font-semibold text-destructive">
+                            Execution {execution.status}
+                          </p>
+
+                          <p className="mt-1 break-words text-xs text-muted-foreground">
+                            {execution.error_message ||
+                              'No additional error information was provided.'}
+                          </p>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {pollingError && (
+                    <p className="mt-3 text-xs text-destructive">
+                      Unable to refresh execution status: {pollingError}
+                      <span className="block text-muted-foreground">
+                        CloudForge will retry automatically.
+                      </span>
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
-          </div>)}
+          )}
 
-          <div className="mt-4 flex items-start gap-3 rounded-lg border border-blue-500/20 bg-blue-500/5 p-4">
+                    <div className="mt-4 flex items-start gap-3 rounded-lg border border-blue-500/20 bg-blue-500/5 p-4">
             <ShieldCheck className="mt-0.5 size-5 shrink-0 text-blue-500" />
 
             <p className="text-xs leading-5 text-muted-foreground">
-              These settings are currently stored in the page state.
-              They have not been submitted to the backend or used to
-              execute a Docker build. Verify the commands against
-              your repository before execution.
+              Docker execution runs on an isolated GitHub Actions
+              runner. After execution, CloudForge publishes the
+              generated Dockerfile and collected output to a
+              dedicated branch in your GitHub repository.
             </p>
           </div>
         </div>
