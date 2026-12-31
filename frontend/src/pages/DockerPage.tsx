@@ -949,6 +949,80 @@ const [createdExecution, setCreatedExecution] =
             </pre>
           </div>
 
+          <div className="mt-6 flex flex-col gap-4 rounded-xl border border-border bg-background p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-semibold">
+                Ready to build?
+              </p>
+
+              <p className="mt-1 text-xs text-muted-foreground">
+                CloudForge will retrieve your repository and start the Docker
+                execution workflow.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleCreateExecution()}
+              disabled={
+              isCreatingExecution ||
+              !connection?.connected ||
+              !selectedRepository ||
+              !selectedBranch ||
+              isLoadingBranches
+              }
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50">
+              {isCreatingExecution ? (
+                <LoaderCircle className="size-4 animate-spin" />
+              ) : (
+                <Play className="size-4" />
+              )}
+
+              {isCreatingExecution ? 'Starting execution...' : 'Build Docker Image'}
+            </button>
+          </div>
+
+          {createdExecution && ( <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4">
+            <div className="flex items-start gap-3">
+              <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-500" />
+
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-emerald-600">
+                  Docker execution created
+                </p>
+
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Your request has been accepted. The execution workflow
+                  will process your selected repository.
+                </p>
+
+                <div className="mt-3 space-y-1 text-xs">
+                  <p>
+                    <span className="font-medium">Execution ID: </span>
+                    <code className="break-all">
+                    {createdExecution.id}
+                    </code>
+                  </p>
+
+                  <p>
+                    <span className="font-medium">Status: </span>
+                    {createdExecution.status}
+                  </p>
+
+                  <p>
+                    <span className="font-medium">Repository: </span>
+                    {createdExecution.repository}
+                  </p>
+
+                  <p>
+                    <span className="font-medium">Branch: </span>
+                    {createdExecution.branch}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>)}
+
           <div className="mt-4 flex items-start gap-3 rounded-lg border border-blue-500/20 bg-blue-500/5 p-4">
             <ShieldCheck className="mt-0.5 size-5 shrink-0 text-blue-500" />
 
