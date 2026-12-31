@@ -14,6 +14,7 @@ import {
   Terminal,
   Settings2,
   Code2,
+  Play,
 } from 'lucide-react'
 import { Link } from 'react-router'
 
@@ -27,7 +28,10 @@ import {
   type DockerBranch,
   type DockerBuildConfig,
   type DockerRepository,
+  type CreateDockerExecutionResponse,
 } from '@/services/dockerService'
+
+import { useAuth } from '@/context/useAuth'
 
 interface Feedback {
   type: 'error' | 'success'
@@ -134,6 +138,13 @@ export default function DockerPage() {
   const [isLoadingBranches, setIsLoadingBranches] = useState(false)
 
   const [feedback, setFeedback] = useState<Feedback | null>(null)
+
+  const { csrfToken } = useAuth()
+
+const [isCreatingExecution, setIsCreatingExecution] = useState(false)
+
+const [createdExecution, setCreatedExecution] =
+  useState<CreateDockerExecutionResponse['execution'] | null>(null)
 
   // Docker build configuration
   const [buildConfig, setBuildConfig] =
@@ -305,6 +316,77 @@ export default function DockerPage() {
       ...current,
       [key]: value,
     }))
+  }
+
+  const handleCreateExecution = async () => {
+    setFeedback(null)
+    setCreatedExecution(null)
+
+    if (!connection?.connected) {
+      setFeedback({
+        type: 'error',
+        message: 'Connect your GitHub account before starting an execution.',
+      })
+      return
+   }
+
+    if (!selectedRepository || !selectedBranch) {
+      setFeedback({
+        type: 'error',
+        message: 'Select a GitHub repository and source branch first.',
+      })
+      return
+    }
+
+    if (!csrfToken) {
+      setFeedback({
+        type: 'error',
+        message: 'Your security session is unavailable. Please refresh your session and try again.',
+      })
+      return
+    }
+
+    if (
+      !buildConfig.install_command.trim() ||
+      !buildConfig.start_command.trim() ||
+      !buildConfig.version.trim() ||
+      !Number.isInteger(buildConfig.port) ||
+      buildConfig.port < 1 ||
+      buildConfig.port > 65535
+    ) {
+      setFeedback({
+        type: 'error',
+        message: 'Check your runtime version, installation command, start command and application port.',
+      })
+      return
+    }
+
+    setIsCreatingExecution(true)
+
+    try {
+      const response = await dockerService.createExecution(
+        {
+          repository_full_name: selectedRepository,
+          branch: selectedBranch,
+          build_config: buildConfig,
+        },
+        csrfToken,
+      )
+
+      setCreatedExecution(response.execution)
+
+      setFeedback({
+        type: 'success',
+        message: response.message || 'Docker execution request created successfully.',
+      })
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        message: getErrorMessage(error),
+      })
+    } finally {
+      setIsCreatingExecution(false)
+    }
   }
 
   const selectedRepositoryDetails = repositories.find(
