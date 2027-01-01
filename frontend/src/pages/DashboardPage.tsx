@@ -345,7 +345,22 @@ export default function DashboardPage() {
   }, [])
 
   useEffect(() => {
-    void loadDashboard()
+    let active = true
+
+    async function initialiseDashboard() {
+      // Allow the effect to finish before starting state updates.
+      await Promise.resolve()
+
+      if (active) {
+        await loadDashboard()
+      }
+    }
+
+    void initialiseDashboard()
+
+    return () => {
+      active = false
+    }
   }, [loadDashboard])
 
   const githubConnected = githubConnection?.connected === true
